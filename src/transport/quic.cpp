@@ -1377,6 +1377,7 @@ public:
     }
 
     void run(const std::stop_token stop_token) {
+        if(trust_rejected_.load())throw CertificateVerificationError("Server certificate, hostname or public key verification failed; connection blocked");
         bool expected = false;
 
         if (!running_.compare_exchange_strong(expected, true)) {
@@ -1403,6 +1404,7 @@ public:
         }
 
         finish_run();
+        if(trust_rejected_.load())throw CertificateVerificationError("Server certificate, hostname or public key verification failed; connection blocked");
     }
 
     void stop() noexcept {

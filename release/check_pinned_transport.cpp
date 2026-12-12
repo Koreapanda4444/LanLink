@@ -5,6 +5,8 @@
 #include "lanlink/relay/network_control_channel.hpp"
 #include <chrono>
 #include <iostream>
+#include <atomic>
+#include <exception>
 #include <thread>
 #ifndef _WIN32
 #include <csignal>
@@ -35,7 +37,12 @@ int main(int argc,char** argv) {
         options.handshake_timeout=1500ms;options.authentication_timeout=2s;
         options.tcp_probe_interval=300ms;options.reconnect_initial_delay=100ms;
         transport::QuicRelayClient client(options,logger);
-        std::jthread worker([&](std::stop_token stop){client.run(stop);});
+        std::atomic_bool certificate_rejected=false;std::exception_ptr worker_error;
+        std::jthread worker([&](std::stop_token stop){
+            try{client.run(stop);}
+            catch(const transport::CertificateVerificationError&){certificate_rejected=true;}
+            catch(...){worker_error=std::current_exception();}
+        });
         bool saw_tcp=false,passed=false;const bool blocked=mode.starts_with("wrong-") || mode=="expired";
         const auto deadline=std::chrono::steady_clock::now()+15s;
         while(std::chrono::steady_clock::now()<deadline) {
@@ -50,6 +57,8 @@ int main(int argc,char** argv) {
             std::this_thread::sleep_for(20ms);
         }
         client.stop();worker.request_stop();worker.join();server.stop();
+        if(worker_error)std::rethrow_exception(worker_error);
+        if(blocked && !certificate_rejected.load())throw std::runtime_error("Certificate rejection was not propagated to the service caller");
         if(!passed)throw std::runtime_error("Pinned transport expectation failed: "+client.diagnostics().last_error);
         std::cout<<mode<<": verified "<<(blocked?"blocked before fallback":saw_tcp?"TLS fallback then QUIC recovery":"QUIC authentication")<<'\n';
         return 0;

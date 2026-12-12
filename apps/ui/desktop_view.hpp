@@ -710,7 +710,7 @@ public:
                         ImGui::Text(tr("Peer paths: %u Direct / %u Relay"),direct,relayed);
                         if(state.paths->truncated)ImGui::TextDisabled("%s", tr("Showing a limited number of peer paths."));
                     }
-                    if (!d.last_error.empty()) ImGui::TextWrapped(tr("Last connection error: %s"), d.last_error.c_str());
+                    if (!d.last_error.empty()) ImGui::TextWrapped(tr("Last connection error: %s"), tr(d.last_error.c_str()));
                 } else ImGui::TextWrapped("%s", tr("The background service is unavailable. Start the service or repair the LanLink installation."));
             }
             if (ImGui::Button(tr("Close"))) ImGui::CloseCurrentPopup();

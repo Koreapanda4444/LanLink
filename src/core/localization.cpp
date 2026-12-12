@@ -3,6 +3,7 @@
 namespace lanlink::core {
 namespace {
 constexpr std::array catalog{
+    Translation{"Server certificate, hostname or public key verification failed; connection blocked","서버 인증서·호스트명·공개키 검증에 실패하여 연결을 차단했습니다"},
     Translation{"Open LanLink","LanLink 열기"},
     Translation{"Exit UI (keep connection)","UI 종료 (연결 유지)"},
     Translation{"Keep the UI in the tray when closing the window","창을 닫으면 트레이에 유지"},

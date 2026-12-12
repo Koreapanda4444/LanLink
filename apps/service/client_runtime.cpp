@@ -9,6 +9,7 @@
 #include "lanlink/protocol/local_control.hpp"
 #include "lanlink/protocol/network_messages.hpp"
 #include "lanlink/transport/local_pipe.hpp"
+#include "lanlink/transport/tls.hpp"
 #include "lanlink/network/virtual_network.hpp"
 #include "lanlink/session/relay_session.hpp"
 #include "lanlink/session/peer_packet_path.hpp"
@@ -345,7 +346,10 @@ void run_client(const std::optional<std::filesystem::path>& config_path,const Se
         try {run_runtime_impl(*selected,logger,session_hooks,controller,epoch);}
         catch(const std::exception& error) {
             logger.warning(std::string("Client session stopped: ")+error.what());
-            controller.idle(lanlink::protocol::ClientConfigurationState::configured,std::string(lanlink::core::error_summary(lanlink::core::classify_error(error.what()))));
+            controller.idle(lanlink::protocol::ClientConfigurationState::configured,
+                dynamic_cast<const lanlink::transport::CertificateVerificationError*>(&error)?
+                    "Server certificate, hostname or public key verification failed; connection blocked":
+                    std::string(lanlink::core::error_summary(lanlink::core::classify_error(error.what()))));
             while(!hooks.stop_requested() && controller.epoch()==epoch && (!config_path || stamp(*config_path)==config_stamp))std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
     }
