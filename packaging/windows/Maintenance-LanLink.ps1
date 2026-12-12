@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidateSet('Modify', 'Repair', 'Uninstall')] [string] $Mode = 'Modify',
     [switch] $Silent,

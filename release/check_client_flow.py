@@ -75,7 +75,7 @@ def check(relay, service, cli):
                         break
                 if not port:
                     raise RuntimeError('Could not reserve a private TCP/UDP relay port')
-                run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1', '-subj', '/CN=LanLink fixture', '-addext', 'subjectAltName=IP:127.0.0.1', '-addext', 'basicConstraints=critical,CA:FALSE', '-addext', 'extendedKeyUsage=serverAuth', '-keyout', folder/'key.pem', '-out', folder/'cert.pem'])
+                run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1', '-subj', '/CN=LanLink fixture', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost', '-addext', 'basicConstraints=critical,CA:FALSE', '-addext', 'extendedKeyUsage=serverAuth', '-keyout', folder/'key.pem', '-out', folder/'cert.pem'])
                 (folder/'master.token').write_text('isolated-server-administrator-secret-' + name + '\n')
                 (folder/'master.token').chmod(0o600)
                 config = folder/'relay.conf'
@@ -119,6 +119,53 @@ def check(relay, service, cli):
             control('server-edit', first, 'Renamed server', '127.0.0.1', str(servers[0][1]), servers[0][2])
             if field(control('server-list'), 'epoch') != before:
                 raise RuntimeError('Renaming a profile restarted its connection')
+            def device_files(folder):
+                return {path: hashlib.sha256(path.read_bytes()).digest()
+                        for path in (folder/'profiles').rglob('*')
+                        if path.suffix in ('.identity', '.credential')}
+            retained = device_files(owner)
+            for host in ('localhost', '127.0.0.1'):
+                control('server-edit', first, 'Renamed server', host, str(servers[0][1]), '--same-server')
+                wait(connected, 'Verified address move did not reconnect')
+                wait(lambda: network in control('list'), 'Verified address move lost membership')
+                if device_files(owner) != retained:
+                    raise RuntimeError('Verified address move changed individual device files')
+            control('server-edit', first, 'Renamed server', 'localhost', str(servers[0][1]), success=False)
+            control('server-edit', first, 'Renamed server', '127.0.0.1', str(servers[0][1]), '1'*64, '--same-server', success=False)
+            control('server-autoconnect', 'off')
+            control('stop')
+            if client.wait(timeout=15) != 0:
+                raise RuntimeError('Client did not stop for startup preference check')
+            client = start_client(owner)
+            if connected() or field(control('server-list'), 'selected'):
+                raise RuntimeError('Disabled startup connection was ignored')
+            control('server-connect', first)
+            wait(connected, 'Explicit connection was blocked by startup preference')
+            control('stop')
+            client.wait(timeout=15)
+            index = owner/'profiles'/'servers.state'
+            broken = b'isolated corrupt profile fixture'
+            index.write_bytes(broken)
+            client = start_client(owner)
+            if 'server configuration: profile store error' not in control('diagnostics'):
+                raise RuntimeError('Broken profile store was confused with an unconfigured service')
+            if connected() or 'profile store error:' not in control('server-list'):
+                raise RuntimeError('Profile error did not remain controllable and disconnected')
+            control('server-add', 'Blocked write', '127.0.0.1', '4433', success=False)
+            control('server-restore', success=False)
+            control('server-restore', '--confirm')
+            if not any(path.read_bytes() == broken for path in index.parent.glob('servers.state.saved-*')):
+                raise RuntimeError('Recovery did not retain the original damaged index')
+            if device_files(owner) != retained:
+                raise RuntimeError('Recovery changed device identities or credentials')
+            control('server-reset', success=False)
+            control('server-reset', '--confirm')
+            if field(control('server-list'), 'selected') or device_files(owner) != retained:
+                raise RuntimeError('Explicit profile reset removed device files or connected automatically')
+            control('server-restore', '--confirm')
+            control('server-connect', first)
+            wait(connected, 'Recovered profile did not authenticate')
+            wait(lambda: network in control('list'), 'Recovery removed server-side ownership or membership')
             control('server-connect', second)
             wait(connected, 'Server B did not authenticate')
             if network in control('list'):
@@ -154,7 +201,7 @@ def check(relay, service, cli):
             control('stop')
             if client.wait(timeout=15) != 0:
                 raise RuntimeError('Client did not finish shutdown')
-            print('Native Linux service: one-use enrollment, isolated server switching, explicit invitation consent, network joining, native TUN lifecycle and crash recovery passed')
+            print('Native Linux service: enrollment, verified address moves, separate startup preference, corrupt profile IPC/recovery, preserved device files, isolated server switching, invitation consent, native TUN and crash recovery passed')
         except BaseException:
             for log in logs:
                 log.flush()

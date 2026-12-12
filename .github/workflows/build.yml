@@ -256,6 +256,12 @@ jobs:
         }
         if (Test-Path $target) { throw 'Installer validation left its program directory behind.' }
         if (Get-Service LanLink -ErrorAction SilentlyContinue) { throw 'Installer validation left its service behind.' }
+    - name: Check native Windows update and damaged installation recovery
+      if: runner.os == 'Windows' && steps.scope.outputs.presentation_only != 'true'
+      run: |
+        $exe = (Get-ChildItem artifacts/*.exe | Select-Object -First 1).FullName
+        & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File release/check_windows_recovery.ps1 -Setup $exe
+        if ($LASTEXITCODE -ne 0) { throw 'Native Windows installation recovery check failed.' }
     - name: Upload Windows client
       if: runner.os == 'Windows'
       uses: actions/upload-artifact@v4

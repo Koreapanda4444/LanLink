@@ -1,4 +1,4 @@
-Set-StrictMode -Version Latest
+﻿Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 function Write-LanLinkSetupProgress([string] $Path, [int] $Percent, [string] $Stage) {
