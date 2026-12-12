@@ -10,10 +10,15 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <stdexcept>
 
 namespace lanlink::transport {
 
 std::string server_public_key_fingerprint(const std::filesystem::path& certificate);
+class CertificateVerificationError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
 
 struct TlsTrafficCounters {
     std::uint64_t sent_bytes = 0;

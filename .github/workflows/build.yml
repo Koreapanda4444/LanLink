@@ -120,7 +120,7 @@ jobs:
       run: '& "$env:VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics'
     - name: Configure (Linux)
       if: runner.os == 'Linux'
-      run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANLINK_BUILD_DESKTOP=ON -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+      run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANLINK_BUILD_DESKTOP=ON -DLANLINK_BUILD_RELEASE_CHECKS=ON -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
     - name: Configure (Windows)
       if: runner.os == 'Windows'
       run: |
@@ -129,7 +129,7 @@ jobs:
         Expand-Archive "$env:RUNNER_TEMP/wintun.zip" "$env:RUNNER_TEMP/wintun"
         $license = Get-ChildItem "$env:RUNNER_TEMP/wintun" -Recurse -File | Where-Object Name -Match '^(LICENSE|COPYING)(\.txt)?$' | Select-Object -First 1
         if (-not $license) { throw 'Wintun license is missing' }
-        cmake -S . -B build -A x64 "-DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DLANLINK_PACKAGE_WINDOWS_CLIENT=ON "-DLANLINK_WINTUN_DLL=$env:RUNNER_TEMP/wintun/wintun/bin/amd64/wintun.dll" "-DLANLINK_WINTUN_LICENSE_FILE=$($license.FullName)"
+        cmake -S . -B build -A x64 "-DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DLANLINK_BUILD_RELEASE_CHECKS=ON -DLANLINK_PACKAGE_WINDOWS_CLIENT=ON "-DLANLINK_WINTUN_DLL=$env:RUNNER_TEMP/wintun/wintun/bin/amd64/wintun.dll" "-DLANLINK_WINTUN_LICENSE_FILE=$($license.FullName)"
     - name: Save vcpkg binaries
       if: success() && steps.vcpkg-cache.outputs.cache-primary-key != '' && steps.vcpkg-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
@@ -138,6 +138,12 @@ jobs:
         key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
     - name: Build
       run: cmake --build build --config Release --parallel 2
+    - name: Check native pinned QUIC and TLS recovery (Linux)
+      if: runner.os == 'Linux' && steps.scope.outputs.presentation_only != 'true'
+      run: python3 release/check_pinned_transport.py build/lanlink_pinned_transport_check
+    - name: Check native pinned QUIC and TLS recovery (Windows)
+      if: runner.os == 'Windows' && steps.scope.outputs.presentation_only != 'true'
+      run: python release/check_pinned_transport.py build/Release/lanlink_pinned_transport_check.exe
     - name: Package Linux desktop client
       if: runner.os == 'Linux'
       run: cmake --build build --target lanlink_client_archive
@@ -298,7 +304,7 @@ jobs:
     - name: Bootstrap native dependencies
       run: '"$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics'
     - name: Configure native macOS client
-      run: cmake -S . -B build/macos-client -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANLINK_BUILD_DESKTOP=ON -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+      run: cmake -S . -B build/macos-client -G Ninja -DCMAKE_BUILD_TYPE=Release -DLANLINK_BUILD_DESKTOP=ON -DLANLINK_BUILD_RELEASE_CHECKS=ON -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
     - name: Save native dependency cache
       if: success() && steps.native-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
@@ -307,6 +313,8 @@ jobs:
         key: ${{ steps.native-cache.outputs.cache-primary-key }}
     - name: Build native macOS client
       run: cmake --build build/macos-client --parallel 2
+    - name: Check native pinned QUIC and TLS recovery
+      run: python3 release/check_pinned_transport.py build/macos-client/lanlink_pinned_transport_check
     - name: Package macOS client
       run: |-
         plutil -lint deploy/macos/com.lanlink.client.plist

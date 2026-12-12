@@ -221,6 +221,7 @@ add_library(lanlink_transport STATIC
     src/transport/reconnect.cpp
     src/transport/resource_limits.cpp
     src/transport/tls.cpp
+    src/transport/server_certificate.cpp
 )
 
 target_include_directories(lanlink_transport
@@ -249,6 +250,12 @@ if(WIN32)
 endif()
 
 lanlink_enable_warnings(lanlink_transport)
+
+option(LANLINK_BUILD_RELEASE_CHECKS "Build non-installed native release checks" OFF)
+if(LANLINK_BUILD_RELEASE_CHECKS)
+    add_executable(lanlink_pinned_transport_check release/check_pinned_transport.cpp)
+    target_link_libraries(lanlink_pinned_transport_check PRIVATE lanlink_transport lanlink_relay_domain)
+endif()
 
 add_library(lanlink_session STATIC src/session/relay_session.cpp src/session/relay_packet_path.cpp src/session/peer_packet_path.cpp)
 target_include_directories(lanlink_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

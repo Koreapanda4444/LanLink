@@ -1,4 +1,5 @@
 #include "lanlink/transport/tls.hpp"
+#include "server_certificate.hpp"
 
 #include "lanlink/protocol/codec.hpp"
 #include "lanlink/protocol/stream_decoder.hpp"
@@ -40,6 +41,7 @@
 #include <vector>
 
 namespace lanlink::transport {
+using detail::public_key_fingerprint;
 namespace {
 
 #ifdef _WIN32
@@ -233,16 +235,6 @@ SocketOwner listen_socket(const std::string& host, const std::uint16_t port) {
     throw std::runtime_error("TLS TCP relay listen failed");
 }
 
-std::string public_key_fingerprint(X509* certificate) {
-    if(!certificate)throw std::runtime_error("Missing server certificate");
-    auto* key=X509_get_X509_PUBKEY(certificate);const int count=i2d_X509_PUBKEY(key,nullptr);
-    if(count<=0)throw std::runtime_error("Invalid server public key");
-    std::vector<unsigned char> der(static_cast<std::size_t>(count));auto* cursor=der.data();
-    if(i2d_X509_PUBKEY(key,&cursor)!=count)throw std::runtime_error("Invalid server public key encoding");
-    std::array<unsigned char,32> digest{};unsigned size=0;
-    if(EVP_Digest(der.data(),der.size(),digest.data(),&size,EVP_sha256(),nullptr)!=1 || size!=32)throw std::runtime_error("Server fingerprint failed");
-    std::string out;for(auto n:digest){out+="0123456789abcdef"[n>>4];out+="0123456789abcdef"[n&15];}return out;
-}
 
 std::shared_ptr<SSL_CTX> make_context(const bool server) {
     auto context = std::shared_ptr<SSL_CTX>(
@@ -253,7 +245,7 @@ std::shared_ptr<SSL_CTX> make_context(const bool server) {
     if (!server) {
         SSL_CTX_set_verify(context.get(), SSL_VERIFY_PEER, nullptr);
         if (SSL_CTX_set_default_verify_paths(context.get()) != 1) {
-            throw std::runtime_error("TLS trust store initialization failed");
+            throw CertificateVerificationError("TLS trust store initialization failed");
         }
 #ifdef _WIN32
         if (SSL_CTX_load_verify_store(context.get(), "org.openssl.winstore:") != 1) {
@@ -303,24 +295,17 @@ public:
     }
 
     static int verify_pinned(int verified,X509_STORE_CTX* store) noexcept {
+        Impl* self=nullptr;
         try {
             auto* ssl=static_cast<SSL*>(X509_STORE_CTX_get_ex_data(store,SSL_get_ex_data_X509_STORE_CTX_idx()));
-            auto* self=ssl?static_cast<Impl*>(SSL_get_app_data(ssl)):nullptr;
+            self=ssl?static_cast<Impl*>(SSL_get_app_data(ssl)):nullptr;
             if(!self || self->pin_.empty())return 0;
-            auto* leaf=X509_STORE_CTX_get0_cert(store);const auto actual=public_key_fingerprint(leaf);
-            if(actual.size()!=self->pin_.size() || CRYPTO_memcmp(actual.data(),self->pin_.data(),actual.size())!=0)return 0;
-            if(X509_cmp_current_time(X509_get0_notBefore(leaf))>=0 || X509_cmp_current_time(X509_get0_notAfter(leaf))<=0)return 0;
-            const int ip=X509_check_ip_asc(leaf,self->host_.c_str(),0);
-            if(ip>=0 ? ip!=1 : X509_check_host(leaf,self->host_.data(),self->host_.size(),X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS,nullptr)!=1)return 0;
-            if(verified)return 1;
-            switch(X509_STORE_CTX_get_error(store)) {
-            case X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT:
-            case X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN:
-            case X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY:
-            case X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE: return 1;
-            default:return 0;
-            }
-        }catch(...){return 0;}
+            auto* leaf=X509_STORE_CTX_get0_cert(store);
+            const bool accepted=detail::pinned_leaf_valid(leaf,self->host_,self->pin_) &&
+                (verified || detail::pinned_chain_error_allowed(X509_STORE_CTX_get_error(store)));
+            if(!accepted)self->verification_failed_=true;
+            return accepted?1:0;
+        }catch(...){if(self)self->verification_failed_=true;return 0;}
     }
 
     std::string peer_pin() const { return public_key_fingerprint(SSL_get0_peer_certificate(ssl_.get())); }
@@ -363,7 +348,9 @@ public:
             }
             const auto error = SSL_get_error(ssl_.get(), result);
             if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
-                throw std::runtime_error(pin_.empty()?"TLS relay certificate verification or handshake failed":"Server certificate or public key does not match the trusted server; connection blocked");
+                if(verification_failed_ || SSL_get_verify_result(ssl_.get())!=X509_V_OK)
+                    throw CertificateVerificationError("Server certificate, hostname or public key verification failed; connection blocked");
+                throw std::runtime_error("TLS relay handshake failed");
             }
             static_cast<void>(wait_socket(socket_.get(), error == SSL_ERROR_WANT_READ,
                                           error == SSL_ERROR_WANT_WRITE));
@@ -473,6 +460,7 @@ public:
 
     SocketOwner socket_;
     std::string host_,pin_;
+    bool verification_failed_=false;
     std::shared_ptr<SSL_CTX> context_;
     std::unique_ptr<SSL, decltype(&SSL_free)> ssl_;
     mutable std::mutex queue_mutex_;

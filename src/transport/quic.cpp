@@ -16,6 +16,7 @@
 #include "lanlink/relay/network_control_channel.hpp"
 #include "lanlink/transport/reconnect.hpp"
 #include "lanlink/transport/tls.hpp"
+#include "server_certificate.hpp"
 
 #ifdef _WIN32
 #include "windows_certificate.hpp"
@@ -1334,7 +1335,6 @@ public:
         : options_(std::move(options)),
           logger_(logger),
           reconnect_(options_.reconnect_initial_delay, options_.reconnect_maximum_delay) {
-        if(!options_.server_public_key_pin.empty())options_.force_tls=true;
         validate_client_options(options_);
         if(options_.relay_probe_interval<std::chrono::seconds(1))throw std::invalid_argument("relay probe interval too short");
         if(!options_.relay_pool.empty())pool_=std::make_unique<RelayPool>(options_.relay_pool);
@@ -1987,6 +1987,7 @@ private:
         bool complete = false;
         bool ever_authenticated = false;
         bool quic_connected = false;
+        bool certificate_verified = false;
         bool shutdown_requested = false;
         bool authenticated = false;
         std::uint16_t max_datagram_send_length = 0;
@@ -2151,6 +2152,16 @@ private:
         QUIC_CREDENTIAL_CONFIG credentials{};
         credentials.Type = QUIC_CREDENTIAL_TYPE_NONE;
         credentials.Flags = QUIC_CREDENTIAL_FLAG_CLIENT;
+        if(!options_.server_public_key_pin.empty()) {
+            credentials.Flags=static_cast<QUIC_CREDENTIAL_FLAGS>(credentials.Flags |
+                QUIC_CREDENTIAL_FLAG_INDICATE_CERTIFICATE_RECEIVED |
+                QUIC_CREDENTIAL_FLAG_DEFER_CERTIFICATE_VALIDATION |
+                QUIC_CREDENTIAL_FLAG_USE_PORTABLE_CERTIFICATES);
+#ifndef _WIN32
+            credentials.Flags=static_cast<QUIC_CREDENTIAL_FLAGS>(credentials.Flags |
+                QUIC_CREDENTIAL_FLAG_USE_TLS_BUILTIN_CERTIFICATE_VALIDATION);
+#endif
+        }
 #ifdef __APPLE__
         if (const auto* ca_file = std::getenv("SSL_CERT_FILE"); ca_file && *ca_file) {
             credentials.Flags = static_cast<QUIC_CREDENTIAL_FLAGS>(credentials.Flags |
@@ -2229,7 +2240,7 @@ private:
             bool planned=false;udp_recovered_=false;
             if(pool_) {
                 const auto selected=scan_pool();
-                if(stop_requested_.load())break;
+                if(stop_requested_.load() || trust_rejected_.load())break;
                 if(!selected) {
                     record_error("No verified, available relay in the current directory");
                     std::unique_lock lock(delay_mutex_);delay_wake_.wait_for(lock,std::chrono::seconds(1),[this]{return stop_requested_.load();});continue;
@@ -2241,7 +2252,7 @@ private:
             }
             if(options_.force_tls) {
                 static_cast<void>(run_tcp_attempt());
-                if(stop_requested_.load())break;
+                if(stop_requested_.load() || trust_rejected_.load())break;
                 reconnect_count_.fetch_add(1);std::unique_lock lock(delay_mutex_);
                 delay_wake_.wait_for(lock,reconnect_.next_delay(),[this]{return stop_requested_.load();});continue;
             }
@@ -2264,10 +2275,11 @@ private:
                 state->complete_wake.wait(lock, [&] { return state->complete; });
             }
             clear_active(state);
+            if(trust_rejected_.load())break;
             const auto quic_succeeded = state->ever_authenticated;
             if (!state->quic_connected && !stop_requested_.load())static_cast<void>(run_tcp_attempt());
             if (quic_succeeded)reconnect_.reset();
-            if (stop_requested_.load())break;
+            if (stop_requested_.load() || trust_rejected_.load())break;
             if(pool_ && !planned && !udp_recovered_)pool_->failed(selected_relay().id,std::chrono::steady_clock::now());
             reconnect_count_.fetch_add(1);
             const auto delay = planned?std::chrono::milliseconds::zero():reconnect_.next_delay();
@@ -2417,6 +2429,7 @@ private:
                                      options_.tcp_probe_interval;
                     }
                     return !stop_requested_.load() &&
+                           !trust_rejected_.load() &&
                            !udp_available.load() &&
                            (context->handshake.authenticated() ||
                             auth::ServerHandshake::Clock::now() < context->deadline);
@@ -2424,11 +2437,12 @@ private:
             if(!stop_requested_.load() && !context->handshake.authenticated() && std::chrono::steady_clock::now()>=context->deadline)throw std::runtime_error("Server authentication timed out");
         } catch (const std::exception& error) {
             tcp_failed = true;
+            if(dynamic_cast<const CertificateVerificationError*>(&error))trust_rejected_.store(true);
             record_error("TLS TCP fallback failed: " + std::string(error.what()));
             log_noexcept(logger_, core::LogLevel::warning,
                          "TLS TCP fallback failed: " + std::string(error.what()));
         }
-        if (!tcp_failed && !stop_requested_.load() && !udp_available.load()) {
+        if (!tcp_failed && !stop_requested_.load() && !udp_available.load() && !trust_rejected_.load()) {
             record_error("TLS TCP fallback disconnected");
         }
         cancel_probe.store(true);
@@ -2463,18 +2477,58 @@ private:
         std::condition_variable wake;
         bool connected = false;
         bool complete = false;
+        bool certificate_verified = false;
     };
+
+    bool reject_server_certificate() noexcept {
+        trust_rejected_.store(true);
+        try{record_error("Server certificate, hostname or public key verification failed; connection blocked");}catch(...){}
+        return false;
+    }
+    static bool certificate_failure(QUIC_STATUS status) noexcept {
+        return status==QUIC_STATUS_BAD_CERTIFICATE || status==QUIC_STATUS_CERT_EXPIRED ||
+            status==QUIC_STATUS_CERT_UNTRUSTED_ROOT || status==QUIC_STATUS_CERT_NO_CERT ||
+            status==QUIC_STATUS_REVOKED_CERTIFICATE || status==QUIC_STATUS_EXPIRED_CERTIFICATE;
+    }
+    bool verify_server_certificate(const QUIC_CONNECTION_EVENT& event) noexcept {
+        if(options_.server_public_key_pin.empty())return true;
+        const auto& received=event.PEER_CERTIFICATE_RECEIVED;
+        bool recoverable=received.DeferredStatus==QUIC_STATUS_SUCCESS || received.DeferredStatus==QUIC_STATUS_CERT_UNTRUSTED_ROOT;
+#ifdef _WIN32
+        recoverable=recoverable || received.DeferredStatus==static_cast<QUIC_STATUS>(CERT_E_CHAINING);
+#else
+        // OpenSSL maps several missing-issuer errors to TLS_ERROR. Revalidate
+        // the complete portable chain below, accepting only the same pin-trust
+        // exceptions as the TLS/TCP verifier.
+        recoverable=recoverable || received.DeferredStatus==QUIC_STATUS_TLS_ERROR;
+#endif
+        const auto* certificate=static_cast<const QUIC_BUFFER*>(received.Certificate);
+        const auto* chain=static_cast<const QUIC_BUFFER*>(received.Chain);
+        if(!recoverable || !certificate || !certificate->Buffer || !certificate->Length ||
+            (chain && chain->Length && !chain->Buffer))return reject_server_certificate();
+        const auto leaf=std::span<const std::byte>(reinterpret_cast<const std::byte*>(certificate->Buffer),certificate->Length);
+        const auto chain_bytes=chain?std::span<const std::byte>(reinterpret_cast<const std::byte*>(chain->Buffer),chain->Length):std::span<const std::byte>{};
+        if(!detail::verify_pinned_der(leaf,chain_bytes,options_.relay_host,options_.server_public_key_pin))return reject_server_certificate();
+        return true;
+    }
 
     static QUIC_STATUS QUIC_API probe_callback(HQUIC connection, void* user,
                                                 QUIC_CONNECTION_EVENT* event) {
         auto* state = static_cast<ProbeState*>(user);
+        if(event->Type==QUIC_CONNECTION_EVENT_PEER_CERTIFICATE_RECEIVED) {
+            if(!state->owner->verify_server_certificate(*event))return QUIC_STATUS_BAD_CERTIFICATE;
+            std::lock_guard lock(state->mutex);state->certificate_verified=true;
+        }
         if (event->Type == QUIC_CONNECTION_EVENT_CONNECTED) {
             {
                 std::lock_guard lock(state->mutex);
-                state->connected = true;
+                state->connected = state->owner->options_.server_public_key_pin.empty() || state->certificate_verified;
+                if(!state->connected)state->owner->reject_server_certificate();
             }
             state->owner->api_->ConnectionShutdown(
                 connection, QUIC_CONNECTION_SHUTDOWN_FLAG_NONE, application_shutdown_code);
+        } else if(event->Type==QUIC_CONNECTION_EVENT_SHUTDOWN_INITIATED_BY_TRANSPORT && certificate_failure(event->SHUTDOWN_INITIATED_BY_TRANSPORT.Status)) {
+            state->owner->reject_server_certificate();
         } else if (event->Type == QUIC_CONNECTION_EVENT_SHUTDOWN_COMPLETE) {
             state->owner->api_->ConnectionClose(connection);
             {
@@ -2573,9 +2627,18 @@ private:
                                     ConnectionContext* context,
                                     QUIC_CONNECTION_EVENT* event) {
         switch (event->Type) {
+            case QUIC_CONNECTION_EVENT_PEER_CERTIFICATE_RECEIVED:
+                if(!verify_server_certificate(*event))return QUIC_STATUS_BAD_CERTIFICATE;
+                {std::lock_guard lock(context->state->mutex);context->state->certificate_verified=true;}
+                break;
             case QUIC_CONNECTION_EVENT_CONNECTED:
                 {
                     std::lock_guard lock(context->state->mutex);
+                    if(!options_.server_public_key_pin.empty() && !context->state->certificate_verified) {
+                        reject_server_certificate();
+                        api_->ConnectionShutdown(connection,QUIC_CONNECTION_SHUTDOWN_FLAG_NONE,application_shutdown_code);
+                        break;
+                    }
                     context->state->quic_connected = true;
                 }
                 connected_.store(true);
@@ -2586,7 +2649,8 @@ private:
                 open_control_stream(connection, context->state);
                 break;
             case QUIC_CONNECTION_EVENT_SHUTDOWN_INITIATED_BY_TRANSPORT:
-                record_error("relay transport shutdown: " +
+                if(certificate_failure(event->SHUTDOWN_INITIATED_BY_TRANSPORT.Status))reject_server_certificate();
+                if(!trust_rejected_.load())record_error("relay transport shutdown: " +
                              status_text(event->SHUTDOWN_INITIATED_BY_TRANSPORT.Status));
                 connected_.store(false);
                 authenticated_.store(false);
@@ -2604,7 +2668,7 @@ private:
                                  status_text(event->SHUTDOWN_INITIATED_BY_TRANSPORT.Status));
                 break;
             case QUIC_CONNECTION_EVENT_SHUTDOWN_INITIATED_BY_PEER:
-                record_error("relay closed the connection");
+                if(!trust_rejected_.load())record_error("relay closed the connection");
                 connected_.store(false);
                 authenticated_.store(false);
                 clear_session();
@@ -3190,6 +3254,7 @@ private:
     std::deque<QueuedEvent> event_queue_;
     std::thread event_worker_;
     bool event_worker_stopping_ = false;
+    std::atomic_bool trust_rejected_=false;
     std::mutex delay_mutex_;
     std::condition_variable delay_wake_;
     std::mutex run_mutex_;
