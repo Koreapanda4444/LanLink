@@ -12,10 +12,9 @@ Import-Module (Join-Path $PSScriptRoot 'ClientSetup.psm1') -Force
 Assert-LanLinkAdministrator
 Write-LanLinkSetupProgress $ProgressFile 0 'prepare'
 $InstallDirectory = Get-LanLinkFullPath $InstallDirectory
-$markerPath = Join-Path $InstallDirectory 'installation.json'
-if (-not (Test-Path -LiteralPath $markerPath)) { throw 'A LanLink installation marker is required.' }
-$marker = Get-Content -LiteralPath $markerPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($marker.install_directory -ne $InstallDirectory) { throw 'The installation marker does not match this directory.' }
+$record = Get-LanLinkInstallation $InstallDirectory -Recover
+if (-not $record) { throw 'No verifiable LanLink installation was found.' }
+$marker = $record.settings
 $dataDirectory = Get-LanLinkFullPath $marker.data_directory
 if ($PromptForData -and -not $RemoveData) {
     Add-Type -AssemblyName System.Windows.Forms

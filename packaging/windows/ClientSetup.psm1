@@ -222,6 +222,7 @@ function Remove-LanLinkFirewallRules {
 }
 
 function Register-LanLinkInstallation([string] $Directory, [string] $Version) {
+    $marker = (Get-Content -LiteralPath (Join-Path $Directory 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json).installation
     $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\LanLink'
     New-Item -Path $key -Force | Out-Null
     $command = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' +
@@ -229,17 +230,16 @@ function Register-LanLinkInstallation([string] $Directory, [string] $Version) {
     foreach ($entry in @{
         DisplayName = 'LanLink'; DisplayVersion = $Version; Publisher = 'Koreapanda4444'
         InstallLocation = $Directory; UninstallString = $command
-        DataDirectory = (Get-Content -LiteralPath (Join-Path $Directory 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json).data_directory
+        DataDirectory = $marker.data_directory; SourceCommit = $marker.source_commit
         DisplayIcon = (Join-Path $Directory 'bin\lanlink-ui.exe')
     }.GetEnumerator()) {
         New-ItemProperty -Path $key -Name $entry.Key -Value $entry.Value -PropertyType String -Force | Out-Null
     }
-    $marker = Get-Content -LiteralPath (Join-Path $Directory 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    New-ItemProperty -Path $key -Name BuildNumber -Value ([uint32]$marker.build_number) -PropertyType DWord -Force | Out-Null
     $setup = Join-Path $Directory 'maintenance\LanLink-Setup.exe'
     if (Test-Path -LiteralPath $setup) {
-        $launcher = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $Directory 'Maintenance-LanLink.ps1') + '"'
-        New-ItemProperty -Path $key -Name UninstallString -Value ($launcher + ' -Mode Uninstall') -PropertyType String -Force | Out-Null
-        New-ItemProperty -Path $key -Name ModifyPath -Value ($launcher + ' -Mode Modify') -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name UninstallString -Value (Get-LanLinkMaintenanceCommand $Directory 'Uninstall') -PropertyType String -Force | Out-Null
+        New-ItemProperty -Path $key -Name ModifyPath -Value (Get-LanLinkMaintenanceCommand $Directory 'Modify') -PropertyType String -Force | Out-Null
         New-ItemProperty -Path $key -Name NoModify -Value 0 -PropertyType DWord -Force | Out-Null
     } else {
         # A ZIP contains no Setup EXE; its explicit PowerShell uninstaller can
@@ -306,5 +306,89 @@ function Unregister-LanLinkUrl([string] $InstallDirectory) {
         $owner = (Get-ItemProperty -LiteralPath $path).PSObject.Properties['LanLinkOwnerPath']
         if ($owner -and $owner.Value -eq $InstallDirectory) { Remove-Item -LiteralPath $path -Recurse -Force }
     }
+}
+
+function Get-LanLinkBuildIdentity($Value) {
+    $versionText = if ($Value.PSObject.Properties['version']) { [string]$Value.version } else { [string]$Value.DisplayVersion }
+    $version = [version]$versionText
+    $build = 0L
+    if ($Value.PSObject.Properties['build_number']) { $build = [long]$Value.build_number }
+    elseif ($Value.PSObject.Properties['BuildNumber']) { $build = [long]$Value.BuildNumber }
+    if ($build -lt 0 -or $build -gt [uint32]::MaxValue) { throw 'Invalid LanLink build number.' }
+    $source = ''
+    if ($Value.PSObject.Properties['source_commit']) { $source = [string]$Value.source_commit }
+    elseif ($Value.PSObject.Properties['SourceCommit']) { $source = [string]$Value.SourceCommit }
+    [pscustomobject]@{ version = $version.ToString(); build_number = $build; source_commit = $source }
+}
+
+function Compare-LanLinkBuild($Left, $Right) {
+    $result = ([version]$Left.version).CompareTo([version]$Right.version)
+    if ($result -ne 0) { return [Math]::Sign($result) }
+    return [Math]::Sign([long]$Left.build_number - [long]$Right.build_number)
+}
+
+function Get-LanLinkInstallation([string] $Directory, [switch] $Recover) {
+    $Directory = Get-LanLinkFullPath $Directory
+    $registration = $null
+    $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\LanLink'
+    if (Test-Path -LiteralPath $key) {
+        $registration = Get-ItemProperty -LiteralPath $key
+        if ($registration.InstallLocation -ne $Directory -or $registration.Publisher -ne 'Koreapanda4444' -or $registration.DisplayName -ne 'LanLink') {
+            throw 'The registered LanLink installation belongs to another directory. Use its original Setup.'
+        }
+    }
+    $marker = $null
+    try {
+        $document = Get-Content -LiteralPath (Join-Path $Directory 'installation.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $marker = if ($document.PSObject.Properties['format']) {
+            if ($document.format -ne 2) { throw 'Unsupported installation metadata.' }
+            $document.installation
+        } else { $document }
+        if ($marker.install_directory -ne $Directory) { throw 'Installation path mismatch.' }
+        $null = Get-LanLinkFullPath $marker.data_directory
+        $null = Get-LanLinkBuildIdentity $marker
+    } catch {
+        $marker = $null
+        if (-not $Recover) { throw 'LanLink installation information is missing or damaged. Download the current original Setup and choose Repair. User data must be kept.' }
+    }
+    if ($marker -and $registration -and $registration.DataDirectory -ne $marker.data_directory) {
+        throw 'The marker and registration disagree about the data directory. Keep both directories and repair the registered paths before continuing.'
+    }
+    $programExists = Test-Path -LiteralPath $Directory
+    if (-not $marker -and -not $registration) {
+        if ($programExists) { throw 'This folder has no verifiable LanLink installation. Select the registered installation folder; do not overwrite another program.' }
+        return $null
+    }
+    $binaryInfo = $null
+    try { $binaryInfo = Get-LanLinkBuildIdentity (Get-Content -LiteralPath (Join-Path $Directory 'build-info.json') -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { }
+    if (-not $marker) {
+        $service = Get-CimInstance Win32_Service -Filter "Name='LanLink'" -ErrorAction SilentlyContinue
+        $expected = '"' + (Join-Path $Directory 'bin\lanlink-service.exe') + '" '
+        $serviceMatches = $service -and $service.PathName.StartsWith($expected, [StringComparison]::OrdinalIgnoreCase) -and
+            $service.PathName.Contains('"' + (Join-Path $registration.DataDirectory 'client.conf') + '"')
+        $buildMatches = $binaryInfo -and $registration.PSObject.Properties['SourceCommit'] -and
+            $binaryInfo.source_commit -eq $registration.SourceCommit
+        if (-not $serviceMatches -and -not $buildMatches) {
+            throw 'Cannot verify the damaged installation against its service or registered source. Keep the data directory and use the matching or newer original Setup for the registered program folder.'
+        }
+        $identity = Get-LanLinkBuildIdentity $registration
+        $marker = [pscustomobject]@{ install_directory = $Directory; data_directory = $registration.DataDirectory
+            version = $identity.version; build_number = $identity.build_number; source_commit = $identity.source_commit
+            cli = [bool]$registration.Cli; start_menu = [bool]$registration.StartMenu; desktop = [bool]$registration.Desktop }
+    }
+    $identity = Get-LanLinkBuildIdentity $marker
+    # Interrupted updates can leave a newer payload or registration behind. Never
+    # decide that an older Setup is safe by looking at only the oldest record.
+    foreach ($candidate in @($binaryInfo, $(if ($registration) { Get-LanLinkBuildIdentity $registration }))) {
+        if ($null -ne $candidate -and (Compare-LanLinkBuild $candidate $identity) -gt 0) { $identity = $candidate }
+    }
+    [pscustomobject]@{ settings = $marker; identity = $identity }
+}
+
+function Get-LanLinkMaintenanceCommand([string] $Directory, [string] $Mode) {
+    $script = (Join-Path $Directory 'Maintenance-LanLink.ps1').Replace("'", "''")
+    $message = 'LanLink maintenance files are missing. Download LanLink Setup from https://github.com/Koreapanda4444/LanLink/releases/latest and choose Repair for the existing folder. Keep user data. / 유지보수 파일이 없습니다. 원본 설치 파일을 다시 받아 복구하세요. 사용자 데이터는 보존하세요.'
+    $code = "if (Test-Path -LiteralPath '$script') { & '$script' -Mode $Mode } else { Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.MessageBox]::Show('$message', 'LanLink') | Out-Null; exit 1 }"
+    'powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
 }
 Export-ModuleMember -Function *-LanLink*

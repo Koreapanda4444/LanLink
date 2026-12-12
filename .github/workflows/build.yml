@@ -168,7 +168,8 @@ jobs:
         $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
         if (-not (Test-Path $iscc)) { throw 'The runner must provide Inno Setup 6.' }
         $installer = Get-ChildItem "$env:RUNNER_TEMP/client-package" -Filter Install-LanLink.ps1 -Recurse | Select-Object -First 1
-        & $iscc "/DPackageDir=$($installer.DirectoryName)" /DAppVersion=1.0.0 "/DSourceCommit=$env:GITHUB_SHA" "/O$env:GITHUB_WORKSPACE/artifacts" packaging/windows/LanLink.iss
+        $identity = Get-Content (Join-Path $installer.DirectoryName 'build-info.json') -Raw | ConvertFrom-Json
+        & $iscc "/DPackageDir=$($installer.DirectoryName)" /DAppVersion=1.0.0 "/DBuildNumber=$($identity.build_number)" "/DSourceCommit=$env:GITHUB_SHA" "/O$env:GITHUB_WORKSPACE/artifacts" packaging/windows/LanLink.iss
         if ($LASTEXITCODE -ne 0) { throw 'EXE installer compilation failed.' }
     - name: Verify installer progress and maintenance
       if: runner.os == 'Windows' && steps.scope.outputs.presentation_only != 'true'
@@ -275,6 +276,8 @@ jobs:
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binaries,readwrite
     steps:
     - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0
     - uses: actions/checkout@v5
       with:
         repository: microsoft/vcpkg
@@ -329,6 +332,8 @@ jobs:
         dnf install --assumeyes --allowerasing git gcc gcc-c++ make perl-core pkgconf-pkg-config kernel-headers python3 python3-pip tar unzip zip curl systemd openssl ca-certificates findutils which diffutils binutils
         python3 -m pip install cmake==3.31.6 ninja==1.11.1.4
     - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0
     - name: Checkout vcpkg baseline
       uses: actions/checkout@v5
       with:

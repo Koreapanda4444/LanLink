@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Install', 'Modify', 'Repair')] [string] $Mode = 'Install',
+    [ValidateSet('Install', 'Modify', 'Repair', 'Update')] [string] $Mode = 'Install',
     [string] $SetupExecutable,
     [string] $ProgressFile,
     [switch] $NoCli,
@@ -31,16 +31,25 @@ foreach ($path in $InstallDirectory, $DataDirectory) {
 }
 $hadProgram = Test-Path -LiteralPath $InstallDirectory
 $hadData = Test-Path -LiteralPath $DataDirectory
-if ($hadProgram) {
-    $marker = Join-Path $InstallDirectory 'installation.json'
-    if (-not (Test-Path -LiteralPath $marker)) { throw 'The target directory is not a LanLink installation.' }
-    $previous = Get-Content -LiteralPath $marker -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($previous.install_directory -ne $InstallDirectory -or $previous.data_directory -ne $DataDirectory) {
+$package = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'build-info.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$packageIdentity = Get-LanLinkBuildIdentity $package
+if ($packageIdentity.build_number -lt 1 -or $packageIdentity.source_commit -notmatch '^[0-9a-f]{40}$') { throw 'This package has no ordered build identity. Use a complete official Setup or a full-history source build.' }
+$existingInstallation = Get-LanLinkInstallation $InstallDirectory -Recover
+if ($existingInstallation) {
+    $previous = $existingInstallation.settings
+    if ($previous.data_directory -ne $DataDirectory) {
         throw 'An upgrade must preserve the existing program and data directories.'
     }
+    $comparison = Compare-LanLinkBuild $packageIdentity $existingInstallation.identity
+    if ($comparison -lt 0) { throw 'This Setup is older than the installed LanLink. Download the installed or a newer build for Modify or Repair. No files were changed.' }
+    if ($comparison -eq 0 -and $existingInstallation.identity.source_commit -and $packageIdentity.source_commit -ne $existingInstallation.identity.source_commit) {
+        throw 'These packages have the same version/build number but different sources. Use the matching Setup; no source SHA ordering is assumed.'
+    }
+    if ($comparison -gt 0) { $Mode = 'Update' }
+    elseif ($Mode -eq 'Install' -or $Mode -eq 'Update') { $Mode = 'Repair' }
 }
-if ($Mode -ne 'Install' -and -not $hadProgram) { throw 'Maintenance requires an existing LanLink installation.' }
-if ($Mode -eq 'Repair') {
+if ($Mode -ne 'Install' -and -not $existingInstallation) { throw 'Maintenance requires a verifiable existing LanLink installation.' }
+if ($Mode -eq 'Repair' -or $Mode -eq 'Update') {
     $NoCli = $previous.PSObject.Properties['cli'] -and -not $previous.cli
     $NoStartMenu = $previous.PSObject.Properties['start_menu'] -and -not $previous.start_menu
     $DesktopShortcut = $previous.PSObject.Properties['desktop'] -and $previous.desktop
@@ -66,7 +75,7 @@ $wasRunning = $hadService -and $service.Status -eq 'Running'
 $serviceStartMode = $null
 if ($service) {
     $service.Dispose()
-    if (-not $hadProgram) { throw 'The existing LanLink service must be upgraded from its current installation directory.' }
+    if (-not $existingInstallation) { throw 'The existing LanLink service must be upgraded from its current installation directory.' }
     $serviceDetails = Get-CimInstance Win32_Service -Filter "Name='LanLink'"
     $expectedExecutable = Join-Path $InstallDirectory 'bin\lanlink-service.exe'
     if (-not $serviceDetails.PathName.StartsWith('"' + $expectedExecutable + '" ', [StringComparison]::OrdinalIgnoreCase)) {
@@ -121,8 +130,10 @@ try {
     }
     $version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'package-version.txt') -Raw).Trim()
     if ($NoCli) { Remove-Item -LiteralPath (Join-Path $staging 'bin\lanlink-ui-cli.exe') -Force }
-    $marker = @{ install_directory = $InstallDirectory; data_directory = $DataDirectory; version = $version
-        cli = -not $NoCli; start_menu = -not $NoStartMenu; desktop = [bool]$DesktopShortcut } | ConvertTo-Json
+    if ($version -ne $packageIdentity.version) { throw 'Package version and build metadata disagree.' }
+    $marker = @{ format = 2; installation = @{ install_directory = $InstallDirectory; data_directory = $DataDirectory; version = $version
+        build_number = $packageIdentity.build_number; source_commit = $packageIdentity.source_commit
+        cli = -not $NoCli; start_menu = -not $NoStartMenu; desktop = [bool]$DesktopShortcut } } | ConvertTo-Json -Depth 4
     [IO.File]::WriteAllText((Join-Path $staging 'installation.json'), $marker, $encoding)
     Set-LanLinkDirectoryAcl $staging -AllowUsers
     Write-LanLinkSetupProgress $ProgressFile 50 'apply'

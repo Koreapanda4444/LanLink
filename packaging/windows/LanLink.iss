@@ -7,6 +7,9 @@
 #ifndef SourceCommit
 #error SourceCommit must identify the packaged source
 #endif
+#ifndef BuildNumber
+#define BuildNumber 0
+#endif
 
 [Setup]
 AppId=LanLink
@@ -61,6 +64,9 @@ var
   OptionsPage: TInputOptionWizardPage;
   RemoveDataPage: TInputOptionWizardPage;
   Installed: Boolean;
+  PackageOrder: Integer;
+  InstalledVersion: String;
+  InstalledBuild: Cardinal;
   RequestedMode: String;
   DataDirectory: String;
   InstallResult: Integer;
@@ -105,6 +111,26 @@ begin
   end;
 end;
 
+function VersionPart(var Value: String): Integer;
+var P: Integer; Part: String;
+begin
+  P := Pos('.', Value);
+  if P = 0 then begin Part := Value; Value := ''; end
+  else begin Part := Copy(Value, 1, P - 1); Delete(Value, 1, P); end;
+  Result := StrToIntDef(Part, 0);
+end;
+
+function CompareVersions(Left, Right: String): Integer;
+var I, L, R: Integer;
+begin
+  Result := 0;
+  for I := 0 to 3 do begin
+    L := VersionPart(Left); R := VersionPart(Right);
+    if L < R then begin Result := -1; Exit; end;
+    if L > R then begin Result := 1; Exit; end;
+  end;
+end;
+
 function ShouldLaunch: Boolean;
 begin
   Result := (InstallResult = 0) and (MaintenanceMode <> 'uninstall');
@@ -120,7 +146,27 @@ begin
   Installed := RegQueryStringValue(HKEY_LOCAL_MACHINE_64,
     'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\LanLink', 'InstallLocation', ExistingLocation);
   RequestedMode := Lowercase(ExpandConstant('{param:MODE|}'));
+  PackageOrder := 0;
+  InstalledBuild := 0;
+  if Installed then begin
+    if not RegQueryStringValue(HKEY_LOCAL_MACHINE_64,
+      'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\LanLink', 'DisplayVersion', InstalledVersion) then InstalledVersion := '0.0.0';
+    RegQueryDWordValue(HKEY_LOCAL_MACHINE_64,
+      'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\LanLink', 'BuildNumber', InstalledBuild);
+    PackageOrder := CompareVersions('{#AppVersion}', InstalledVersion);
+    if PackageOrder = 0 then begin
+      if StrToIntDef('{#BuildNumber}', 0) < InstalledBuild then PackageOrder := -1;
+      if StrToIntDef('{#BuildNumber}', 0) > InstalledBuild then PackageOrder := 1;
+    end;
+    if (PackageOrder > 0) and ((RequestedMode = '') or (RequestedMode = 'install') or
+      (RequestedMode = 'repair') or (RequestedMode = 'modify') or (RequestedMode = 'update')) then RequestedMode := 'update';
+  end;
   StyleWizard;
+  if Installed and (PackageOrder > 0) then begin
+    WizardForm.WelcomeLabel1.Caption := CustomMessage('UpdateTitle');
+    WizardForm.WelcomeLabel2.Caption := CustomMessage('UpdateDescription') + #13#10#13#10 +
+      InstalledVersion + ' (build ' + IntToStr(InstalledBuild) + ') → {#AppVersion} (build {#BuildNumber})';
+  end;
   InstallGauge := TNewProgressBar.Create(WizardForm);
   InstallGauge.Parent := WizardForm.ProgressGauge.Parent;
   InstallGauge.SetBounds(WizardForm.ProgressGauge.Left, WizardForm.ProgressGauge.Top,
@@ -172,7 +218,7 @@ begin
   Result := False;
   if PageID = MaintenancePage.ID then Result := not Installed or (RequestedMode <> '')
   else if PageID = ProgramPage.ID then Result := Installed or (Mode <> 'install')
-  else if PageID = OptionsPage.ID then Result := (Mode = 'repair') or (Mode = 'uninstall')
+  else if PageID = OptionsPage.ID then Result := (Mode = 'repair') or (Mode = 'update') or (Mode = 'uninstall')
   else if PageID = RemoveDataPage.ID then Result := Mode <> 'uninstall';
 end;
 
@@ -182,9 +228,10 @@ var
 begin
   Mode := MaintenanceMode;
   Result := '';
-  if (Mode <> 'install') and (Mode <> 'modify') and (Mode <> 'repair') and (Mode <> 'uninstall') then
+  if (Mode <> 'install') and (Mode <> 'modify') and (Mode <> 'repair') and (Mode <> 'update') and (Mode <> 'uninstall') then
     Result := CustomMessage('InvalidMode');
   if (not Installed) and (Mode <> 'install') then Result := CustomMessage('NotInstalled');
+  if Installed and (PackageOrder < 0) and (Mode <> 'uninstall') then Result := CustomMessage('OlderPackage');
   // Server options have no meaning in Setup, including unattended installs.
   if (ExpandConstant('{param:RelayHost|}') <> '') or (ExpandConstant('{param:TokenFile|}') <> '') or
      (ExpandConstant('{param:RelayPort|}') <> '') then Result := CustomMessage('NoServerOptions');

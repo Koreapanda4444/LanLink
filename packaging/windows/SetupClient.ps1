@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Install', 'Modify', 'Repair', 'Uninstall')] [string] $Mode = 'Install',
+    [ValidateSet('Install', 'Modify', 'Repair', 'Update', 'Uninstall')] [string] $Mode = 'Install',
     [string] $SetupExecutable,
     [string] $ProgressFile,
     [switch] $NoCli,
