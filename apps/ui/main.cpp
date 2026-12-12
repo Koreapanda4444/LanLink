@@ -164,7 +164,7 @@ public:
         taskbar_created_=RegisterWindowMessageW(L"TaskbarCreated");
         update_tray();
         if(!SetTimer(window_,1,1000,nullptr))throw std::runtime_error("Cannot start tray status updates.");
-        ShowWindow(window_, start_hidden && tray_added_?SW_HIDE:SW_SHOWDEFAULT);
+        ShowWindow(window_, start_hidden && tray_added_?SW_HIDE:SW_SHOW);
         UpdateWindow(window_);
 
         const auto opened = std::chrono::steady_clock::now();

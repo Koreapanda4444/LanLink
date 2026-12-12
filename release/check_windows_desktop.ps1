@@ -2,6 +2,7 @@ param([Parameter(Mandatory=$true)][string] $Executable, [Parameter(Mandatory=$tr
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System;
+using System.Text;
 using System.Runtime.InteropServices;
 public static class LanLinkWindowCheck {
  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string t);
@@ -9,6 +10,19 @@ public static class LanLinkWindowCheck {
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr w,uint m,IntPtr a,IntPtr b);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w,out uint p);
+ delegate bool Enumerate(IntPtr w,IntPtr p);
+ [DllImport("user32.dll")] static extern bool EnumWindows(Enumerate c,IntPtr p);
+ [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr w,Enumerate c,IntPtr p);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w,StringBuilder t,int n);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr w,StringBuilder t,int n);
+ public static string Describe(uint process) {
+  var result=new StringBuilder();
+  EnumWindows((w,p)=>{uint owner;GetWindowThreadProcessId(w,out owner);if(owner!=process)return true;
+   var text=new StringBuilder(2048);var kind=new StringBuilder(256);GetWindowText(w,text,text.Capacity);GetClassName(w,kind,kind.Capacity);
+   result.Append("Window ").Append(kind).Append(" visible=").Append(IsWindowVisible(w)).Append(": ").Append(text).AppendLine();
+   EnumChildWindows(w,(c,a)=>{var label=new StringBuilder(4096);GetWindowText(c,label,label.Capacity);if(label.Length>0)result.AppendLine(label.ToString());return true;},IntPtr.Zero);
+   return true;},IntPtr.Zero);return result.ToString();
+ }
 }
 '@
 function Wait-Window {
@@ -18,7 +32,7 @@ function Wait-Window {
         if ($window -ne [IntPtr]::Zero -and [LanLinkWindowCheck]::IsWindowVisible($window)) { return $window }
         Start-Sleep -Milliseconds 100
     } while ((Get-Date) -lt $deadline)
-    throw 'The native desktop did not show its window.'
+    throw ('The native desktop did not show its window. Exited=' + $process.HasExited + '; ' + [LanLinkWindowCheck]::Describe([uint32]$process.Id))
 }
 function Launch-Again([string[]] $Arguments) {
     $again = Start-Process -FilePath $Executable -ArgumentList $Arguments -PassThru
@@ -26,7 +40,7 @@ function Launch-Again([string[]] $Arguments) {
     if ($again.ExitCode -ne 0) { throw 'Repeated launch failed.' }
 }
 if ([LanLinkWindowCheck]::FindWindow('LanLinkDesktopWindow', $null) -ne [IntPtr]::Zero) { throw 'Unexpected pre-existing desktop.' }
-$process = Start-Process -FilePath $Executable -ArgumentList '--language en' -PassThru
+$process = Start-Process -FilePath $Executable -ArgumentList '--language en' -WindowStyle Normal -PassThru
 try {
     $window = Wait-Window
     Start-Sleep -Seconds 1
@@ -43,7 +57,7 @@ try {
     } else {
         Write-Output 'No usable notification-area host: verified safe close fallback; tray interaction requires a desktop session.'
         $process.WaitForExit(10000) | Out-Null
-        $process = Start-Process -FilePath $Executable -ArgumentList '--language en' -PassThru
+        $process = Start-Process -FilePath $Executable -ArgumentList '--language en' -WindowStyle Normal -PassThru
         $window = Wait-Window
     }
     # Valid address-only invitation, with no enrollment code or network access.
