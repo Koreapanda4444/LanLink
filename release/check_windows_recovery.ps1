@@ -96,6 +96,11 @@ try {
     Setup-Run -Mode uninstall -Extra @('/RemoveData=1')
     if ((Test-Path $target) -or (Test-Path $data) -or (Test-Path $key) -or (Get-Service LanLink -ErrorAction SilentlyContinue)) { throw 'Recovery fixture cleanup was incomplete.' }
     Import-Module (Join-Path $env:GITHUB_WORKSPACE 'packaging/windows/ClientSetup.psm1') -Force
+    foreach ($case in @(@('1.10.0', 1, '1.2.0', 999, 1), @('1.0.0', 12, '1.0.0', 2, 1), @('1.0.0', 2, '1.0.0.0', 2, 0))) {
+        $left = [pscustomobject]@{ version=$case[0]; build_number=$case[1] }
+        $right = [pscustomobject]@{ version=$case[2]; build_number=$case[3] }
+        if ((Compare-LanLinkBuild $left $right) -ne $case[4]) { throw 'Numeric version/build order is inconsistent.' }
+    }
     $unknown = Join-Path $root 'unrelated'
     New-Item -ItemType Directory -Path $unknown | Out-Null
     $rejected = $false

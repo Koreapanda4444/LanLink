@@ -1,6 +1,6 @@
 # 서버 등록과 초대
 
-설치 → 앱 실행 → 서버 등록 또는 초대 확인 → 기기 등록 → 서버 연결 → 네트워크 생성·가입 순서로 사용한다. 공식 Relay·Directory·클라우드 계정은 필요 없다. 서버 운영자가 관리 비밀을 사용자에게 나눠 주는 방식도 필요 없다. 배포 파일은 저장소의 최신 공식 릴리즈에서 받는다.
+설치 → 앱 실행 → 서버 등록 또는 초대 확인 → 기기 등록 → 서버 연결 → 네트워크 생성·가입 순서로 사용한다. 공식 Relay·Directory·클라우드 계정은 필요 없다. 아래 보완 동작은 현재 `main` 기준이며 기존 공개 릴리즈 파일에 자동 반영되지 않는다. 서버 운영자가 관리 비밀을 사용자에게 나눠 주는 방식도 필요 없다. 배포 파일은 저장소의 최신 공식 릴리즈에서 받는다.
 
 ## 앱에서 서버 등록
 
@@ -9,11 +9,23 @@
 3. 저장한 서버를 선택하고 **수정 · 기기 등록**에서 운영자의 일회용 등록 코드와 기기 이름을 입력한다.
 4. **연결**을 누른다. 등록만으로 연결하지 않는다. 연결이 완료되면 기존 네트워크 생성·ID/비밀번호 가입·초대 가입을 사용한다.
 
-여러 서버를 저장할 수 있으며 활성 연결은 하나다. 이름 수정은 연결을 끊지 않는다. 호스트·포트·신뢰 지문을 바꾸면 해당 프로필의 인증 정보와 기기 identity를 초기화하므로 다시 등록한다. 다른 프로필에는 영향을 주지 않는다. 연결 해제·전환 시 기존 세션과 가상 네트워크를 먼저 종료한다. 자동 재연결도 선택한 서버에만 수행한다.
+여러 서버를 저장할 수 있으며 활성 연결은 하나다. 이름 수정은 연결을 끊지 않는다. 주소 변경 시 **동일 서버 확인 후 기기 등록 유지**를 선택하면 새 주소의 인증서·호스트·공개키를 검증한 뒤 기존 identity와 등록을 유지한다. CA 방식은 기존 주소에서 검증한 공개키와 새 주소의 키를 대조하므로 기존 주소를 확인할 수 없으면 보존을 자동 승인하지 않는다. **다른 서버로 교체**는 새 로컬 identity와 등록을 사용한다. 저장 전에 영향을 확인하며, 기존 서버의 네트워크 가입·소유권을 삭제하지 않는다. 다른 프로필에는 영향을 주지 않는다. 연결 해제·전환 시 기존 세션과 가상 네트워크를 먼저 종료한다. 자동 재연결도 선택한 서버에만 수행한다.
 
 **기존 개별 인증 정보** 입력은 이미 발급된 기기 인증 정보를 넣는 선택 기능이다. 운영자의 master token을 넣지 않는다. 비워 두면 기존 인증 정보를 유지한다. 일반적인 등록은 코드 방식으로 진행한다.
 
-서버가 없으면 서비스와 GUI만 실행하고 가상 어댑터를 만들거나 접속을 재시도하지 않는다. 선택된 서버의 인증 정보 누락, 인증 실패, 연결 불가, 시간 초과와 인증서 변경 차단은 진단에서 구분한다. 공개키를 고정한 Relay 연결은 호스트·시간·SPKI를 확인하는 TLS 1.3/TCP 경로를 사용한다. 일반 CA 신뢰 연결은 기존 QUIC/UDP와 TLS fallback을 유지하며 Direct P2P·패킷 암호화도 유지한다.
+서버가 없으면 서비스와 GUI만 실행하고 가상 어댑터를 만들거나 접속을 재시도하지 않는다. 선택된 서버의 인증 정보 누락, 인증 실패, 연결 불가, 시간 초과와 인증서 변경 차단은 진단에서 구분한다. 공개키를 고정한 Relay도 호스트명/IP·유효 기간·서버 인증서 용도·SPKI·인증서 체인을 검증한 QUIC/UDP를 먼저 사용한다. UDP 경로가 없으면 검증된 TLS 1.3/TCP로 전환하고 기존 주기에 따라 QUIC 복귀를 확인한다. 신뢰 검증 실패는 다른 전송으로 우회하지 않고 연결을 차단한다. 운영자와 정보를 다시 확인한 뒤 명시적으로 재연결한다. 일반 CA 신뢰와 Direct P2P·패킷 암호화도 유지한다.
+
+## 인증서 갱신과 공개키 교체
+
+같은 공개키로 인증서만 갱신하면 프로필과 기기 등록을 변경하지 않는다. 새 인증서의 SAN·유효 기간·서버 용도와 필요한 체인을 올바르게 구성한 뒤 Relay를 재시작한다. 공개키 지문은 인증서 파일 해시와 달라서 같은 키의 재발급은 지문을 바꾸지 않는다.
+
+키 자체를 교체했다면 새 지문을 운영자에게 별도로 확인한 뒤 **동일 서버의 신뢰 공개키 갱신**을 선택하고 신뢰 변경을 승인한다. 앱은 새 지문으로 새 주소를 검증한 후 등록을 유지한다. 자동 신뢰나 지문 불일치 무시는 제공하지 않는다. 운영자는 기존 master secret·기기 승인 DB·네트워크 DB를 보존해야 기존 기기 등록이 유효하다. 실제로 다른 authority라면 **다른 서버로 교체**로 새 등록을 진행한다.
+
+## 프로필 저장소 복구
+
+`servers.state` 오류는 서버 미등록과 별도 상태다. 서비스의 로컬 제어와 **프로필 복구**는 계속 작동하며, 불완전한 정보로 자동 연결하지 않는다. 다시 읽기, 마지막 정상 `servers.state.backup` 복원, 확인 후 목록 초기화를 제공한다. 복원·초기화 전에 기존 인덱스를 `servers.state.saved-*`로 보존하며 기기 identity·개별 인증 파일은 삭제하지 않는다. 초기화는 로컬 목록·선택·시작 시 자동 연결 설정에만 적용하고 서버 DB의 가입·소유권에는 영향을 주지 않는다. 프로그램 파일 Repair는 이 데이터를 초기화하지 않는다.
+
+**설정 → 서비스 시작 시 선택한 서버에 자동 연결**은 서비스 시작 때의 동작이다. 꺼도 명시적 연결 후 일시 단절에 대한 기존 재연결은 유지된다. **연결 해제**는 선택도 해제하여 다음 서비스 시작 시 다시 연결하지 않는다.
 
 ## 운영자: 자체 Relay와 기기 승인
 
@@ -79,7 +91,7 @@ Install without server details. Open **Add server**, save the host/port, verify 
 
 Self-host with `sudo python3 setup-relay.py HOST --port 4433`. Share the generated short-lived invitation privately. Keep the master token and TLS private key on the relay host. Local `--device-code`, `--device-list`, `--device-revoke` and `--device-code-revoke` manage device access. New installations require individual registration. A server invitation cannot bypass network membership checks. Opening a `lanlink://` link only shows a review dialog; connection and server switching require explicit consent.
 
-Pinned Relay connections use verified TLS 1.3/TCP; normal CA trust retains QUIC with TLS fallback. Direct P2P and end-to-end packet encryption remain enabled. Physical router NAT, mixed-host long gameplay, Windows application signing and Apple notarization remain separate release-validation work.
+Pinned Relay connections verify the host, dates, server purpose, SPKI and certificate chain over QUIC first, with TLS fallback for UDP transport failure and periodic QUIC recovery. Trust failures block connection instead of bypassing verification. Same-key certificate renewal preserves registration; verified address moves and explicitly approved key rotation can retain it. A different server needs fresh registration. Direct P2P and end-to-end packet encryption remain enabled. Physical router NAT, mixed-host long gameplay, Windows application signing and Apple notarization remain separate release-validation work.
 
 ## 데스크톱 화면
 

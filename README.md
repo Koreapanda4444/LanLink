@@ -43,6 +43,8 @@ The current published release is **LanLink 1.0.0**, tagged **v1.0.0-preview.6**.
 
 The Windows Setup EXE also provides **Modify**, **Repair** and **Uninstall**. Modify changes the optional CLI and shortcuts. Repair and ordinary reinstallation preserve settings, server profiles and device credentials. Uninstall keeps user data by default; deletion requires an explicit choice.
 
+New source builds compare product version and an ordered build number before maintenance. A newer Setup updates the installed options and data; an older Setup cannot repair over a newer installation. If installation records or cached maintenance files are damaged, use the matching or newer original Setup and choose Repair. These changes on `main` are not yet in the existing release.
+
 For Linux and macOS installation, service access and removal, see the [native client guide](docs/clients-posix.md). The client and Relay use separate paths and services and can coexist on a Linux host.
 
 ## Server Setup
@@ -62,6 +64,10 @@ See [server registration and device approval](docs/server-onboarding.md) for one
 Server registration grants access to a Relay; network membership is a separate permission. An invitation displays its server, trust information and target network for review before connecting or switching servers.
 
 Select a network to see your virtual IP and members. Use **Network management** for policies and approvals, and **Tools** for language, optional accounts and diagnostics. Accepting private routes is a local opt-in; gateway forwarding is supported by the Windows backend.
+
+On Windows, closing the window keeps it in the tray by default. The tray shows connection status and offers Open, Connect, Disconnect and Exit UI. **Exit UI keeps the background service and connection running.** Normal launches and invitations reuse the existing window. UI startup at sign-in, service startup and connection on service startup are separate settings.
+
+Profile errors leave local service control available. Use **Profile recovery** to reload, restore the last valid backup or explicitly reset the profile index; device files and the original index are retained. Verified moves to the same server preserve registration. Public-key rotation needs separate trust confirmation; replacing a server needs fresh registration. Pinned servers use verified QUIC first, TLS fallback when UDP is unavailable, and QUIC recovery probes.
 
 ## Building
 

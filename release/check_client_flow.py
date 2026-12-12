@@ -166,6 +166,41 @@ def check(relay, service, cli):
             control('server-connect', first)
             wait(connected, 'Recovered profile did not authenticate')
             wait(lambda: network in control('list'), 'Recovery removed server-side ownership or membership')
+            # Renew the certificate with the same key, then explicitly rotate the key.
+            config_a, port_a, pin_a, process_a = servers[0]
+            folder_a = config_a.parent
+            for rotate in (False, True):
+                stop(process_a)
+                wait(lambda: not connected(), 'Stopped relay retained an authenticated connection')
+                key_arguments = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', folder_a/'key.pem'] if rotate else ['-key', folder_a/'key.pem']
+                run(['openssl', 'req', '-x509', *key_arguments, '-days', '1', '-subj', '/CN=LanLink renewed fixture',
+                     '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost', '-addext', 'basicConstraints=critical,CA:FALSE',
+                     '-addext', 'extendedKeyUsage=serverAuth', '-out', folder_a/'cert.pem'])
+                process_a = spawn([relay, config_a])
+                next_pin = run([relay, '--certificate-pin', folder_a/'cert.pem'])
+                if rotate:
+                    wait(lambda: 'certificate' in control('diagnostics').lower(), 'Unexpected public key was not blocked')
+                    control('server-edit', first, 'Renamed server', '127.0.0.1', str(port_a), next_pin, '--rotate-key', success=False)
+                    control('server-edit', first, 'Renamed server', '127.0.0.1', str(port_a), next_pin, '--rotate-key', '--confirm-trust')
+                elif next_pin != pin_a:
+                    raise RuntimeError('Same-key certificate renewal unexpectedly changed SPKI')
+                wait(connected, 'Certificate renewal/trust rotation did not authenticate')
+                wait(lambda: network in control('list'), 'Certificate renewal/trust rotation lost network ownership')
+                if device_files(owner) != retained:
+                    raise RuntimeError('Same-server certificate maintenance changed device files')
+                pin_a = next_pin
+            servers[0] = (config_a, port_a, pin_a, process_a)
+            control('server-edit', first, 'Different authority', '127.0.0.1', str(servers[1][1]), servers[1][2], '--replace-server')
+            listing = control('server-list')
+            if not re.search('^'+first+r' .*registered=0 ', listing, re.M):
+                raise RuntimeError('Server replacement reused old device authorization')
+            control('server-restore', '--confirm')
+            control('server-connect', first)
+            wait(connected, 'Restored original server registration did not authenticate')
+            wait(lambda: network in control('list'), 'Server replacement removed original server membership')
+            for path, digest in retained.items():
+                if hashlib.sha256(path.read_bytes()).digest() != digest:
+                    raise RuntimeError('Server replacement/recovery changed the original device file')
             control('server-connect', second)
             wait(connected, 'Server B did not authenticate')
             if network in control('list'):
@@ -201,7 +236,7 @@ def check(relay, service, cli):
             control('stop')
             if client.wait(timeout=15) != 0:
                 raise RuntimeError('Client did not finish shutdown')
-            print('Native Linux service: enrollment, verified address moves, separate startup preference, corrupt profile IPC/recovery, preserved device files, isolated server switching, invitation consent, native TUN and crash recovery passed')
+            print('Native Linux service: enrollment, verified address moves, certificate renewal/key rotation/replacement, separate startup preference, corrupt profile IPC/recovery, preserved device files, isolated server switching, invitation consent, native TUN and crash recovery passed')
         except BaseException:
             for log in logs:
                 log.flush()

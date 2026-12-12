@@ -140,6 +140,7 @@ def inspect_package(path, kind, commit, require_clean=True, distribution=None, r
     require(required <= files.keys(), f"incomplete {kind} package: {sorted(required - files.keys())}")
     require(all(files[name] for name in required), "empty required package file")
     metadata = json.loads(files["build-info.json"])
+    require(type(metadata.get("build_number")) is int and metadata["build_number"] > 0, "ordered package build number is missing")
     require(metadata.get("dependency_policy") == DEPENDENCY_POLICY and metadata.get("msquic_port_sha256") == QUIC_PORT_SHA256, "security dependency policy or overlay mismatch")
     require(metadata["version"] == VERSION and metadata["source_commit"] == commit,
             "package version or source commit mismatch")
@@ -189,6 +190,7 @@ def package_names(directory, native=False):
 def inspect_native_package(path, commit):
     files, links = read_archive(path)
     metadata = json.loads(files["build-info.json"])
+    require(type(metadata.get("build_number")) is int and metadata["build_number"] > 0, "ordered native build number is missing")
     require(metadata.get("dependency_policy") == DEPENDENCY_POLICY and metadata.get("msquic_port_sha256") == QUIC_PORT_SHA256, "security dependency policy or overlay mismatch")
     require(metadata["version"] == VERSION and metadata["source_commit"] == commit and metadata["source_clean"] is True,
             "native package provenance mismatch")
@@ -249,8 +251,13 @@ def prepare(directory, commit, native=False):
     assets = [inspect_package(directory / name, kind, commit) for kind, name in ARCHIVES.items()]
     assets.append(inspect_installer(directory / INSTALLER, commit))
     assets.extend(inspect_native_package(directory / name, commit) for name in sorted(names - PACKAGES))
+    builds = {asset["build"]["build_number"] for asset in assets if "build_number" in asset["build"]}
+    require(len(builds) == 1, "platform packages disagree about the ordered build number")
+    build_number = builds.pop()
+    for asset in assets:
+        asset["build"]["build_number"] = build_number
     manifest = {"version": VERSION, "source_commit": commit, "protocol_version": 5,
-                "vcpkg_baseline": BASELINE, "assets": assets}
+                "build_number": build_number, "vcpkg_baseline": BASELINE, "assets": assets}
     (directory / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     shutil.copyfile(Path(__file__).with_name("INSTALL.md"), directory / "INSTALL.md")
     checksummed = sorted(list(names) + ["release-manifest.json", "INSTALL.md"])
@@ -278,6 +285,9 @@ def verify(directory, commit, native=False):
     require({asset["name"] for asset in manifest["assets"]} == names,
             "release manifest is incomplete")
     for asset in manifest["assets"]:
+        if "build_number" in manifest:
+            require(type(manifest["build_number"]) is int and manifest["build_number"] > 0 and
+                    asset["build"].get("build_number") == manifest["build_number"], "release build number mismatch")
         require(asset["sha256"] == entries[asset["name"]] and
                 asset["size_bytes"] == (directory / asset["name"]).stat().st_size,
                 "release manifest hash or size mismatch")

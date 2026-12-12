@@ -61,10 +61,13 @@ extendedKeyUsage=serverAuth
             thumbprint = None
             if os.name == 'nt':
                 run(['openssl', 'pkcs12', '-export', '-out', root/'cert.pfx', '-inkey', root/'key.pem',
-                     '-in', root/'cert.pem', '-passout', 'pass:LanLinkFixture'])
+                     '-in', root/'cert.pem', '-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES',
+                     '-macalg', 'sha1', '-passout', 'pass:LanLinkFixture'])
                 escaped = str(root/'cert.pfx').replace("'", "''")
                 thumbprint = run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
-                    f"$c=Import-PfxCertificate -FilePath '{escaped}' -CertStoreLocation Cert:\\CurrentUser\\My -Password (ConvertTo-SecureString 'LanLinkFixture' -AsPlainText -Force);$c.Thumbprint"])
+                    f"$ErrorActionPreference='Stop';$c=Import-PfxCertificate -FilePath '{escaped}' -CertStoreLocation Cert:\\CurrentUser\\My -Password (ConvertTo-SecureString 'LanLinkFixture' -AsPlainText -Force);$c.Thumbprint"])
+                if len(thumbprint) != 40 or not all(c in '0123456789ABCDEFabcdef' for c in thumbprint):
+                    raise RuntimeError('Invalid imported fixture certificate thumbprint: '+thumbprint)
             try:
                 with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
                     tcp.bind(('127.0.0.1', 0))
@@ -78,10 +81,8 @@ extendedKeyUsage=serverAuth
                 raise
             finally:
                 if thumbprint:
-                    if not all(c in '0123456789ABCDEFabcdef' for c in thumbprint):
-                        raise RuntimeError('Invalid fixture certificate thumbprint')
                     run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
-                         f"Remove-Item 'Cert:\\CurrentUser\\My\\{thumbprint}' -DeleteKey -Force"])
+                         f"$ErrorActionPreference='Stop';Remove-Item 'Cert:\\CurrentUser\\My\\{thumbprint}' -DeleteKey -Force"])
 
 
 if __name__ == '__main__':

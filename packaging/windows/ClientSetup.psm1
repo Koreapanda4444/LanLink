@@ -322,7 +322,11 @@ function Get-LanLinkBuildIdentity($Value) {
 }
 
 function Compare-LanLinkBuild($Left, $Right) {
-    $result = ([version]$Left.version).CompareTo([version]$Right.version)
+    $leftVersion = [version]$Left.version
+    $rightVersion = [version]$Right.version
+    $leftVersion = [version]::new($leftVersion.Major, $leftVersion.Minor, [Math]::Max(0, $leftVersion.Build), [Math]::Max(0, $leftVersion.Revision))
+    $rightVersion = [version]::new($rightVersion.Major, $rightVersion.Minor, [Math]::Max(0, $rightVersion.Build), [Math]::Max(0, $rightVersion.Revision))
+    $result = $leftVersion.CompareTo($rightVersion)
     if ($result -ne 0) { return [Math]::Sign($result) }
     return [Math]::Sign([long]$Left.build_number - [long]$Right.build_number)
 }
@@ -336,6 +340,10 @@ function Get-LanLinkInstallation([string] $Directory, [switch] $Recover) {
         if ($registration.InstallLocation -ne $Directory -or $registration.Publisher -ne 'Koreapanda4444' -or $registration.DisplayName -ne 'LanLink') {
             throw 'The registered LanLink installation belongs to another directory. Use its original Setup.'
         }
+        foreach ($name in 'DataDirectory', 'DisplayVersion', 'Cli', 'StartMenu', 'Desktop') {
+            if (-not $registration.PSObject.Properties[$name]) { throw "LanLink registration is missing $name. Keep the installed program and data folders; restore the registration from a system backup or use the matching Setup after correcting its registered paths. No data was reset." }
+        }
+        $null = Get-LanLinkFullPath $registration.DataDirectory
     }
     $marker = $null
     try {
@@ -361,6 +369,10 @@ function Get-LanLinkInstallation([string] $Directory, [switch] $Recover) {
     }
     $binaryInfo = $null
     try { $binaryInfo = Get-LanLinkBuildIdentity (Get-Content -LiteralPath (Join-Path $Directory 'build-info.json') -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { }
+    if ($marker -and -not $registration -and (-not $binaryInfo -or $binaryInfo.source_commit -notmatch '^[0-9a-f]{40}$' -or
+        $binaryInfo.source_commit -ne $marker.source_commit -or -not (Test-Path -LiteralPath (Join-Path $Directory 'bin\lanlink-service.exe') -PathType Leaf))) {
+        throw 'The marker cannot be verified against program provenance. Keep the data folder and recover the registered LanLink installation before running the matching original Setup. This folder was not changed.'
+    }
     if (-not $marker) {
         $service = Get-CimInstance Win32_Service -Filter "Name='LanLink'" -ErrorAction SilentlyContinue
         $expected = '"' + (Join-Path $Directory 'bin\lanlink-service.exe') + '" '

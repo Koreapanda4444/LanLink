@@ -348,7 +348,9 @@ public:
             }
             const auto error = SSL_get_error(ssl_.get(), result);
             if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
-                if(verification_failed_ || SSL_get_verify_result(ssl_.get())!=X509_V_OK)
+                // An accepted pin can leave a missing-issuer result in OpenSSL.
+                // A later socket failure is still a transport error in that case.
+                if(verification_failed_ || (pin_.empty() && SSL_get_verify_result(ssl_.get())!=X509_V_OK))
                     throw CertificateVerificationError("Server certificate, hostname or public key verification failed; connection blocked");
                 throw std::runtime_error("TLS relay handshake failed");
             }
