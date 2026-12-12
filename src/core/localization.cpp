@@ -3,6 +3,11 @@
 namespace lanlink::core {
 namespace {
 constexpr std::array catalog{
+    Translation{"Open LanLink","LanLink 열기"},
+    Translation{"Exit UI (keep connection)","UI 종료 (연결 유지)"},
+    Translation{"Keep the UI in the tray when closing the window","창을 닫으면 트레이에 유지"},
+    Translation{"Start the UI at Windows sign-in","Windows 로그인 시 UI 실행"},
+    Translation{"Service startup is managed separately in Windows Services. Exiting the UI keeps the service and connection running.","서비스 자동 실행은 Windows 서비스에서 별도로 관리합니다. UI를 종료해도 서비스와 연결은 유지됩니다."},
     Translation{"Network","네트워크"},
     Translation{"Tools","도구"},
     Translation{"Role","역할"},

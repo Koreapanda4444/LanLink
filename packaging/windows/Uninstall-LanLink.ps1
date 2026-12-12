@@ -37,6 +37,11 @@ Remove-LanLinkFirewallRules
 Write-LanLinkSetupProgress $ProgressFile 60 'remove'
 Unregister-LanLinkInstallation $InstallDirectory
 Unregister-LanLinkUrl $InstallDirectory
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$startup = (Get-ItemProperty -LiteralPath $runKey -Name LanLink -ErrorAction SilentlyContinue)
+if ($startup -and $startup.LanLink -eq ('"' + (Join-Path $InstallDirectory 'bin\lanlink-ui.exe') + '" --start-hidden')) {
+    Remove-ItemProperty -LiteralPath $runKey -Name LanLink
+}
 Write-LanLinkSetupProgress $ProgressFile 70 'remove'
 foreach ($folder in 'CommonPrograms', 'CommonDesktopDirectory') {
     $shortcut = Join-Path ([Environment]::GetFolderPath($folder)) 'LanLink.lnk'

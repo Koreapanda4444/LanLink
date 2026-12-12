@@ -225,6 +225,7 @@ jobs:
                 if (-not $ready) { Start-Sleep -Milliseconds 200 }
               } while (-not $ready -and (Get-Date) -lt $deadline)
               if (-not $ready) { throw 'Installed service did not start without a configured server.' }
+              & release/check_windows_desktop.ps1 -Executable (Join-Path $target 'bin/lanlink-ui.exe') -Cli (Join-Path $target 'bin/lanlink-ui-cli.exe')
             } finally { Stop-Service -Name LanLink }
             Add-Content -LiteralPath (Join-Path $data 'client.conf') -Value '# retained user settings'
             $profiles = Join-Path $data 'profiles'

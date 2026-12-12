@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -40,6 +41,16 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(
 namespace {
 
 constexpr wchar_t window_class[] = L"LanLinkDesktopWindow";
+constexpr UINT tray_message=WM_APP+17,activate_message=WM_APP+18;
+constexpr UINT tray_open=41001,tray_connect=41002,tray_disconnect=41003,tray_exit=41004;
+
+std::wstring wide(std::string_view text) {
+    const auto size=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),static_cast<int>(text.size()),nullptr,0);
+    if(size<=0)return L"LanLink";
+    std::wstring result(static_cast<std::size_t>(size),L'\0');
+    MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),static_cast<int>(text.size()),result.data(),size);
+    return result;
+}
 
 void require(const HRESULT result, const char* operation) {
     if (FAILED(result)) {
@@ -64,6 +75,7 @@ public:
     }
 
     ~DesktopWindow() {
+        remove_tray();
         if (dx11_ready_) ImGui_ImplDX11_Shutdown();
         if (win32_ready_) ImGui_ImplWin32_Shutdown();
         if (ImGui::GetCurrentContext()) ImGui::DestroyContext();
@@ -74,16 +86,13 @@ public:
         swap_chain_.Reset();
         if (window_ && IsWindow(window_)) DestroyWindow(window_);
         if (registered_) UnregisterClassW(window_class, instance_);
-        if (desktop_mutex_) CloseHandle(desktop_mutex_);
     }
 
     DesktopWindow(const DesktopWindow&) = delete;
     DesktopWindow& operator=(const DesktopWindow&) = delete;
 
     void open_invitation(std::string uri){view_.open_invitation(std::move(uri));}
-    void run() {
-        desktop_mutex_ = CreateMutexW(nullptr, FALSE, L"LanLink.Desktop");
-        if (!desktop_mutex_) throw std::runtime_error("Cannot create desktop lifetime marker.");
+    void run(bool start_hidden=false) {
         WNDCLASSEXW klass{};
         klass.cbSize = sizeof(klass);
         klass.lpfnWndProc = window_proc;
@@ -152,7 +161,10 @@ public:
             throw std::runtime_error("ImGui DirectX 11 initialization failed");
         }
         dx11_ready_ = true;
-        ShowWindow(window_, SW_SHOWDEFAULT);
+        taskbar_created_=RegisterWindowMessageW(L"TaskbarCreated");
+        update_tray();
+        if(!SetTimer(window_,1,1000,nullptr))throw std::runtime_error("Cannot start tray status updates.");
+        ShowWindow(window_, start_hidden && tray_added_?SW_HIDE:SW_SHOWDEFAULT);
         UpdateWindow(window_);
 
         const auto opened = std::chrono::steady_clock::now();
@@ -163,7 +175,7 @@ public:
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
-            if (IsIconic(window_)) {
+            if (IsIconic(window_) || !IsWindowVisible(window_)) {
                 WaitMessage();
                 continue;
             }
@@ -198,6 +210,41 @@ public:
     }
 
 private:
+    void show() {
+        ShowWindow(window_,IsIconic(window_)?SW_RESTORE:SW_SHOW);
+        SetForegroundWindow(window_);
+    }
+    void remove_tray() noexcept {
+        if(tray_added_){NOTIFYICONDATAW icon{};icon.cbSize=sizeof(icon);icon.hWnd=window_;icon.uID=1;Shell_NotifyIconW(NIM_DELETE,&icon);tray_added_=false;}
+    }
+    void update_tray() {
+        view_.poll_background();
+        const auto status=wide("LanLink - "+view_.tray_state().status);
+        if(tray_added_ && status==tray_status_)return;
+        NOTIFYICONDATAW icon{};icon.cbSize=sizeof(icon);icon.hWnd=window_;icon.uID=1;
+        icon.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP|NIF_SHOWTIP;icon.uCallbackMessage=tray_message;
+        icon.hIcon=LoadIconW(instance_,MAKEINTRESOURCEW(IDI_LANLINK));
+        auto count=(std::min)(status.size(),std::size(icon.szTip)-1);
+        if(count && status[count-1]>=0xd800 && status[count-1]<=0xdbff)--count;
+        std::copy_n(status.data(),count,icon.szTip);
+        if(Shell_NotifyIconW(tray_added_?NIM_MODIFY:NIM_ADD,&icon)) {
+            if(!tray_added_){icon.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&icon);}
+            tray_added_=true;tray_status_=status;
+        }else if(tray_added_){tray_added_=false;show();}
+    }
+    void tray_menu() {
+        update_tray();const auto state=view_.tray_state();
+        auto menu=CreatePopupMenu();if(!menu)return;
+        const auto item=[&](UINT id,const char* text,bool enabled=true){const auto title=wide(view_.tr(text));AppendMenuW(menu,MF_STRING|(enabled?MF_ENABLED:MF_GRAYED),id,title.c_str());};
+        const auto status=wide(state.status);AppendMenuW(menu,MF_STRING|MF_GRAYED,0,status.c_str());
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);item(tray_open,"Open LanLink");
+        item(tray_connect,"Connect",state.connect);item(tray_disconnect,"Disconnect",state.disconnect);
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);item(tray_exit,"Exit UI (keep connection)");
+        POINT point{};GetCursorPos(&point);SetForegroundWindow(window_);
+        const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,point.x,point.y,0,window_,nullptr);
+        DestroyMenu(menu);if(command)PostMessageW(window_,WM_COMMAND,command,0);
+        PostMessageW(window_,WM_NULL,0,0);
+    }
     static LRESULT CALLBACK window_proc(const HWND window, const UINT message,
                                          const WPARAM wparam, const LPARAM lparam) {
         if (message == WM_NCCREATE) {
@@ -207,6 +254,32 @@ private:
         }
         auto* self = reinterpret_cast<DesktopWindow*>(
             GetWindowLongPtrW(window, GWLP_USERDATA));
+        if(self)try {
+            if(self->taskbar_created_ && message==self->taskbar_created_){self->tray_added_=false;self->update_tray();if(!self->tray_added_)self->show();return 0;}
+            if(message==activate_message){self->show();return TRUE;}
+            if(message==WM_TIMER && wparam==1){self->update_tray();return 0;}
+            if(message==tray_message){
+                const auto event=LOWORD(lparam);
+                if(event==NIN_SELECT || event==NIN_KEYSELECT || event==WM_LBUTTONDBLCLK)self->show();
+                else if(event==WM_CONTEXTMENU || event==WM_RBUTTONUP)self->tray_menu();
+                return 0;
+            }
+            if(message==WM_COMMAND) {
+                switch(LOWORD(wparam)) {
+                    case tray_open:self->show();return 0;
+                    case tray_connect:self->view_.tray_connection(true);return 0;
+                    case tray_disconnect:self->view_.tray_connection(false);return 0;
+                    case tray_exit:DestroyWindow(window);return 0;
+                }
+            }
+            if(message==WM_CLOSE){
+                if(self->view_.close_to_tray())self->update_tray();
+                if(self->view_.close_to_tray() && self->tray_added_)ShowWindow(window,SW_HIDE);
+                else DestroyWindow(window);
+                return 0;
+            }
+            if(message==WM_ENDSESSION && wparam){DestroyWindow(window);return 0;}
+        }catch(const std::exception& error){OutputDebugStringA(error.what());if(!IsWindowVisible(window))self->show();return 0;}
         if (ImGui::GetCurrentContext() &&
             ImGui_ImplWin32_WndProcHandler(window, message, wparam, lparam)) {
             return 1;
@@ -216,7 +289,7 @@ private:
             if(!data || data->dwData!=0x4c4c || !data->lpData || data->cbData<2 || data->cbData>2049)return FALSE;
             const auto* uri=static_cast<const char*>(data->lpData);
             if(uri[data->cbData-1]!=0 || std::char_traits<char>::length(uri)!=data->cbData-1)return FALSE;
-            try{self->open_invitation(std::string(uri,data->cbData-1));ShowWindow(window,SW_RESTORE);SetForegroundWindow(window);return TRUE;}catch(...){return FALSE;}
+            try{self->open_invitation(std::string(uri,data->cbData-1));self->show();return TRUE;}catch(...){return FALSE;}
         }
         if (message == WM_GETMINMAXINFO) {
             auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
@@ -236,6 +309,7 @@ private:
             return 0;
         }
         if (message == WM_DESTROY) {
+            if(self){KillTimer(window,1);self->remove_tray();}
             PostQuitMessage(0);
             return 0;
         }
@@ -359,7 +433,9 @@ private:
         require(frame->Commit(), "Capture frame commit"); require(encoder->Commit(), "Capture PNG commit");
     }
 
-    HANDLE desktop_mutex_ = nullptr;
+    bool tray_added_=false;
+    UINT taskbar_created_=0;
+    std::wstring tray_status_;
     HINSTANCE instance_;
     HWND window_ = nullptr;
     float scale_=0, pending_scale_=1;
@@ -386,7 +462,7 @@ int WINAPI wWinMain(const HINSTANCE instance, HINSTANCE, PWSTR, int) {
         int count = 0;
         auto** arguments = CommandLineToArgvW(GetCommandLineW(), &count);
         std::optional<lanlink::core::UiLanguage> language;
-        bool management=false;std::string invitation;
+        bool management=false,start_hidden=false;std::string invitation;
         const auto invitation_arg=[&](const wchar_t* raw){const std::wstring_view text(raw);if(text.size()>2048)throw std::invalid_argument("Invitation too long");std::string uri;for(auto ch:text){if(ch>127 || ch<33)throw std::invalid_argument("Invalid invitation URI");uri+=static_cast<char>(ch);}return uri;};
         if(count==2 && std::wstring_view(arguments[1]).starts_with(L"lanlink://")){invitation=invitation_arg(arguments[1]);count=1;}
         else if(count>=2 && std::wstring_view(arguments[1])==L"--invite"){if(count!=3)throw std::invalid_argument("--invite requires exactly one invitation URI");invitation=invitation_arg(arguments[2]);count=1;}
@@ -394,6 +470,7 @@ int WINAPI wWinMain(const HINSTANCE instance, HINSTANCE, PWSTR, int) {
             const std::wstring_view argument=arguments[i];
             if(argument==L"--screenshot" && i+1<count)screenshot=arguments[++i];
             else if(argument==L"--management")management=true;
+            else if(argument==L"--start-hidden")start_hidden=true;
             else if(argument==L"--language" && i+1<count) {
                 const std::wstring_view selected=arguments[++i];
                 if(selected!=L"en" && selected!=L"ko")throw std::invalid_argument("language must be en or ko");
@@ -401,16 +478,27 @@ int WINAPI wWinMain(const HINSTANCE instance, HINSTANCE, PWSTR, int) {
             } else throw std::invalid_argument("usage: lanlink-ui [--language en|ko] [--management] [--screenshot FILE.png]");
         }
         LocalFree(arguments);
-        DesktopWindow window(instance, screenshot,language,management);
-        if(!invitation.empty()) {
-            window.open_invitation(invitation);
-            if(auto existing=FindWindowW(window_class,nullptr)) {
+        const auto close_handle=[](void* handle){if(handle)CloseHandle(handle);};
+        std::unique_ptr<void,decltype(close_handle)> desktop_mutex(CreateMutexW(nullptr,FALSE,L"LanLink.Desktop"),close_handle);
+        if(!desktop_mutex)throw std::runtime_error("Cannot create desktop lifetime marker.");
+        if(GetLastError()==ERROR_ALREADY_EXISTS) {
+            if(!screenshot.empty())throw std::runtime_error("Close the running UI before capturing a separate review window.");
+            HWND existing=nullptr;
+            for(int retry=0;retry<40 && !existing;++retry){existing=FindWindowW(window_class,nullptr);if(!existing)Sleep(100);}
+            if(!existing)throw std::runtime_error("LanLink is already starting. Try opening it again shortly.");
+            DWORD process=0;GetWindowThreadProcessId(existing,&process);AllowSetForegroundWindow(process);
+            if(!invitation.empty()) {
                 COPYDATASTRUCT data{0x4c4c,static_cast<DWORD>(invitation.size()+1),invitation.data()};DWORD_PTR delivered=0;
                 if(!SendMessageTimeoutW(existing,WM_COPYDATA,0,reinterpret_cast<LPARAM>(&data),SMTO_ABORTIFHUNG,3000,&delivered) || !delivered)throw std::runtime_error("Cannot deliver invitation to the running application");
-                return 0;
+            }else if(!start_hidden) {
+                DWORD_PTR delivered=0;
+                if(!SendMessageTimeoutW(existing,activate_message,0,0,SMTO_ABORTIFHUNG,3000,&delivered) || !delivered)throw std::runtime_error("The running UI did not respond. The service connection remains independent.");
             }
+            return 0;
         }
-        window.run();
+        DesktopWindow window(instance,screenshot,language,management);
+        if(!invitation.empty())window.open_invitation(invitation);
+        window.run(start_hidden && invitation.empty() && screenshot.empty());
         return 0;
     } catch (const std::exception& error) {
         OutputDebugStringA(error.what());

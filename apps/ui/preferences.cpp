@@ -8,6 +8,11 @@ Preferences load_preferences() {
     DWORD language=0,size=sizeof(language);
     if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\LanLink",L"UiLanguage",RRF_RT_REG_DWORD,nullptr,&language,&size)==ERROR_SUCCESS)
         result.language=language==1 ? core::UiLanguage::korean : core::UiLanguage::english;
+    DWORD close=1;size=sizeof(close);
+    if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\LanLink",L"CloseToTray",RRF_RT_REG_DWORD,nullptr,&close,&size)==ERROR_SUCCESS)
+        result.close_to_tray=close!=0;
+    size=0;
+    result.ui_autostart=RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",L"LanLink",RRF_RT_REG_SZ,nullptr,nullptr,&size)==ERROR_SUCCESS;
     return result;
 }
 void save_preferences(const Preferences& preferences) {
@@ -16,7 +21,24 @@ void save_preferences(const Preferences& preferences) {
         throw std::runtime_error("Cannot save desktop preferences.");
     const DWORD language=preferences.language==core::UiLanguage::korean ? 1 : 0;
     const auto first=RegSetValueExW(key,L"UiLanguage",0,REG_DWORD,reinterpret_cast<const BYTE*>(&language),sizeof(language));
+    const DWORD close=preferences.close_to_tray?1:0;
+    const auto second=RegSetValueExW(key,L"CloseToTray",0,REG_DWORD,reinterpret_cast<const BYTE*>(&close),sizeof(close));
     RegCloseKey(key);
-    if(first!=ERROR_SUCCESS)throw std::runtime_error("Cannot save desktop preferences.");
+    if(first!=ERROR_SUCCESS || second!=ERROR_SUCCESS)throw std::runtime_error("Cannot save desktop preferences.");
+    if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)!=ERROR_SUCCESS)
+        throw std::runtime_error("Cannot save UI startup preference.");
+    LSTATUS startup=ERROR_SUCCESS;
+    if(preferences.ui_autostart) {
+        wchar_t executable[32768]{};
+        const auto length=GetModuleFileNameW(nullptr,executable,32768);
+        if(!length || length>=32768){RegCloseKey(key);throw std::runtime_error("Cannot locate LanLink for UI startup.");}
+        const std::wstring command=L"\""+std::wstring(executable)+L"\" --start-hidden";
+        startup=RegSetValueExW(key,L"LanLink",0,REG_SZ,reinterpret_cast<const BYTE*>(command.c_str()),static_cast<DWORD>((command.size()+1)*sizeof(wchar_t)));
+    }else {
+        startup=RegDeleteValueW(key,L"LanLink");
+        if(startup==ERROR_FILE_NOT_FOUND)startup=ERROR_SUCCESS;
+    }
+    RegCloseKey(key);
+    if(startup!=ERROR_SUCCESS)throw std::runtime_error("Cannot save UI startup preference.");
 }
 }

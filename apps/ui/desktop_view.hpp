@@ -151,10 +151,12 @@ public:
     const char* tr(const char* text) const {
         return lanlink::core::localized_text(preferences_.language,text).data();
     }
-    void render() {
+    void poll_background() {
         namespace protocol = lanlink::protocol;
         const auto now = std::chrono::steady_clock::now();
         if (now >= next_diagnostics_) {
+            const auto current=networks_.snapshot();
+            if(current.servers && !current.servers->selected_id.empty())preferred_server_=current.servers->selected_id;
             attempt([&] {
                 networks_.submit(protocol::LocalCommand::server_profiles,protocol::encode_server_request({}));
                 networks_.submit(protocol::LocalCommand::diagnostics);
@@ -167,6 +169,37 @@ public:
             });
             next_diagnostics_ = now + std::chrono::seconds{2};
         }
+    }
+    struct TrayState { std::string status; bool connect=false,disconnect=false; };
+    [[nodiscard]] TrayState tray_state() const {
+        const auto state=networks_.snapshot();
+        const bool requested=state.servers && !state.servers->selected_id.empty();
+        const bool registered=state.servers && std::any_of(state.servers->profiles.begin(),state.servers->profiles.end(),[&](const auto& p){return p.has_credential && (preferred_server_.empty()?&p==&state.servers->profiles.front():p.id==preferred_server_);});
+        const bool fault=state.servers && !state.servers->store_error.empty();
+        const bool connected=state.service_online && state.diagnostics && state.diagnostics->authenticated;
+        const bool error=requested && state.diagnostics && !state.diagnostics->last_error.empty();
+        std::string status=tr(!state.service_online?"Service unavailable":fault?"Profile recovery":connected?"Connected":error?"Connection error":requested?"Connecting":"Disconnected");
+        if(requested)for(const auto& p:state.servers->profiles)if(p.id==state.servers->selected_id){status+=" - "+p.name;break;}
+        return {std::move(status),state.service_online && !state.busy && !fault && registered && !requested,state.service_online && !state.busy && requested};
+    }
+    void tray_connection(bool connect) {
+        attempt([&]{
+            const auto state=networks_.snapshot();if(!state.servers || !state.servers->store_error.empty())return;
+            protocol::ServerRequest request;request.action=connect?protocol::ServerAction::connect:protocol::ServerAction::disconnect;
+            if(connect) {
+                auto chosen=std::find_if(state.servers->profiles.begin(),state.servers->profiles.end(),[&](const auto& p){return p.id==preferred_server_;});
+                if(chosen==state.servers->profiles.end() && !state.servers->profiles.empty())chosen=state.servers->profiles.begin();
+                if(chosen==state.servers->profiles.end() || !chosen->has_credential)return;
+                request.profile.id=chosen->id;
+            }
+            networks_.submit(protocol::LocalCommand::server_profiles,protocol::encode_server_request(request));next_diagnostics_={};
+        });
+    }
+    [[nodiscard]] bool close_to_tray() const noexcept{return preferences_.close_to_tray;}
+    void render() {
+        namespace protocol = lanlink::protocol;
+        poll_background();
+        const auto now=std::chrono::steady_clock::now();
         const auto state = networks_.snapshot();
         if(state.servers && server_epoch_!=state.servers->connection_epoch) {
             if(server_epoch_) {
@@ -540,6 +573,12 @@ public:
                 ImGui::CloseCurrentPopup(); settings_open_ = true;
             }
             if(design::button(tr("Diagnostics"))){diagnostics_open_=true;ImGui::CloseCurrentPopup();}
+#ifdef _WIN32
+            bool close_to_tray=preferences_.close_to_tray,ui_autostart=preferences_.ui_autostart;
+            if(ImGui::Checkbox(tr("Keep the UI in the tray when closing the window"),&close_to_tray))attempt([&]{auto next=preferences_;next.close_to_tray=close_to_tray;save_preferences(next);preferences_=next;});
+            if(ImGui::Checkbox(tr("Start the UI at Windows sign-in"),&ui_autostart))attempt([&]{auto next=preferences_;next.ui_autostart=ui_autostart;save_preferences(next);preferences_=next;});
+            ImGui::TextWrapped("%s",tr("Service startup is managed separately in Windows Services. Exiting the UI keeps the service and connection running."));
+#endif
             if(state.servers && state.servers->store_error.empty()) {
                 bool automatic=state.servers->auto_connect;
                 ImGui::BeginDisabled(state.busy);
