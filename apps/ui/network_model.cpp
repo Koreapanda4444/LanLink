@@ -7,6 +7,34 @@
 #include <utility>
 
 namespace lanlink::ui {
+namespace {
+
+bool background_request(const protocol::LocalMessage& request) {
+    using C = protocol::LocalCommand;
+    switch (request.command) {
+    case C::server_profiles:
+        return protocol::decode_server_request(request.payload).action == protocol::ServerAction::list;
+    case C::network_management:
+        return protocol::decode_management_request(request.payload).action == protocol::ManagementAction::inspect;
+    case C::routing_options:
+        return request.payload.empty();
+    case C::list:
+    case C::diagnostics:
+    case C::peers:
+    case C::activity:
+    case C::path_diagnostics:
+    case C::game_diagnostics:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool unsupported_command(const std::exception& error) {
+    return std::string_view(error.what()).find("unsupported") != std::string_view::npos;
+}
+
+}
 
 NetworkModel::NetworkModel() {
     pending_.push_back({protocol::LocalCommand::server_profiles,false,false,protocol::encode_server_request({})});
@@ -40,13 +68,19 @@ void NetworkModel::submit(const protocol::LocalCommand command,
     if (stopping_ || (command==protocol::LocalCommand::path_diagnostics && !paths_supported_)) return;
     if (command == protocol::LocalCommand::game_diagnostics && !games_supported_) return;
     if(command==protocol::LocalCommand::network_management)state_.management_supported=true;
-    if (command == protocol::LocalCommand::list ||
-        command == protocol::LocalCommand::diagnostics || command == protocol::LocalCommand::peers ||
-        command == protocol::LocalCommand::activity || command == protocol::LocalCommand::path_diagnostics ||
-        command == protocol::LocalCommand::game_diagnostics) {
-        for (const auto& request : pending_) {
-            if (request.command == command) return;
+    const protocol::LocalMessage incoming{command, false, false, payload};
+    if (background_request(incoming)) {
+        for (auto& request : pending_) {
+            if (request.command == command && background_request(request)) {
+                request.payload = std::move(payload);
+                request.epoch = state_.servers ? state_.servers->connection_epoch : 0;
+                return;
+            }
         }
+    } else {
+        state_.error.clear();
+        state_.message.clear();
+        if (command == protocol::LocalCommand::server_profiles) state_.server_error.clear();
     }
     pending_.push_back({command, false, false, std::move(payload),state_.servers?state_.servers->connection_epoch:0});
     state_.busy = true;
@@ -82,15 +116,23 @@ void NetworkModel::process() {
                 if(state_.servers && servers.connection_epoch!=state_.servers->connection_epoch) {
                     state_.networks.clear();state_.peers.reset();state_.paths.reset();state_.games.reset();state_.management.reset();state_.access.reset();state_.diagnostics.reset();state_.activity={};state_.last_operation.reset();
                     std::erase_if(pending_,[](const auto& q){return q.command!=protocol::LocalCommand::server_profiles;});
+                    state_.routing_options.reset();
+                    state_.last_management_operation.reset();
+                    state_.peers_updated_at = {};
+                    state_.paths_updated_at = {};
+                    state_.management_updated_at = {};
+                    state_.management_supported = paths_supported_ = games_supported_ = true;
+                    state_.error.clear();
+                    state_.message.clear();
                 }
                 if(const auto action=protocol::decode_server_request(request.payload).action;action!=protocol::ServerAction::list){state_.server_error.clear();state_.server_action=action;state_.server_result_id=servers.result_profile_id;++state_.server_operation_generation;}
-                state_.servers=std::move(servers);++state_.server_generation;state_.service_online=true;state_.error.clear();
+                state_.servers=std::move(servers);++state_.server_generation;state_.service_online=true;state_.service_error.clear();
             } else if (request.command == protocol::LocalCommand::list) {
                 auto networks = protocol::decode_network_list_result(response.payload);
                 std::lock_guard lock(mutex_);
                 state_.networks = std::move(networks.networks);
                 state_.service_online = true;
-                state_.error.clear();
+                state_.service_error.clear();
             } else if (request.command == protocol::LocalCommand::diagnostics) {
                 auto diagnostics = protocol::decode_local_diagnostics(response.payload);
                 std::lock_guard lock(mutex_);
@@ -98,7 +140,7 @@ void NetworkModel::process() {
                 state_.diagnostics = std::move(diagnostics);
                 ++state_.diagnostics_generation;
                 state_.service_online = true;
-                state_.error.clear();
+                state_.service_error.clear();
             } else if (request.command == protocol::LocalCommand::game_diagnostics) {
                 auto games = protocol::decode_game_diagnostics(response.payload);
                 std::lock_guard lock(mutex_); state_.games = std::move(games);
@@ -119,9 +161,20 @@ void NetworkModel::process() {
             } else if(request.command==protocol::LocalCommand::network_management) {
                 auto result=protocol::decode_management_result(response.payload);
                 std::lock_guard lock(mutex_);
-                if(result.code!=protocol::NetworkResultCode::success)state_.error=std::string(protocol::network_result_code_name(result.code));
+                if(result.code!=protocol::NetworkResultCode::success) {
+                    if(background_request(request))state_.service_error=std::string(protocol::network_result_code_name(result.code));
+                    else state_.error=std::string(protocol::network_result_code_name(result.code));
+                }
                 else if(result.action!=protocol::ManagementAction::inspect){state_.error.clear();state_.message="Network updated.";}
-                state_.management=std::move(result);++state_.management_generation;state_.management_updated_at=std::chrono::steady_clock::now();
+                if (!background_request(request)) {
+                    state_.last_management_operation=result;
+                    ++state_.management_operation_generation;
+                }
+                if (result.code==protocol::NetworkResultCode::success) {
+                    state_.management=std::move(result);
+                    ++state_.management_generation;
+                    state_.management_updated_at=std::chrono::steady_clock::now();
+                }
             } else if(request.command==protocol::LocalCommand::user_access) {
                 auto result=protocol::decode_access_result(response.payload);
                 std::lock_guard lock(mutex_);
@@ -167,15 +220,31 @@ void NetworkModel::process() {
         } catch (const std::exception& error) {
             std::lock_guard lock(mutex_);
             const bool server_probe=request.command==protocol::LocalCommand::server_profiles && protocol::decode_server_request(request.payload).action==protocol::ServerAction::list;
-            if(request.command==protocol::LocalCommand::server_profiles && !server_probe)state_.server_error=error.what();
-            if (!server_probe && request.command != protocol::LocalCommand::peers && request.command != protocol::LocalCommand::activity &&
-                request.command != protocol::LocalCommand::path_diagnostics && request.command != protocol::LocalCommand::game_diagnostics) {
+            if(request.command==protocol::LocalCommand::server_profiles && !server_probe) {
+                state_.server_error=error.what();
+                state_.server_action=protocol::decode_server_request(request.payload).action;
+                state_.server_result_id.clear();
+                ++state_.server_operation_generation;
+            }
+            if (!background_request(request)) {
                 state_.error = error.what();
                 state_.message.clear();
             }
-            if (request.command == protocol::LocalCommand::path_diagnostics) {state_.paths.reset();paths_supported_=false;}
-            if (request.command == protocol::LocalCommand::game_diagnostics) { state_.games.reset(); games_supported_ = false; }
-            if (request.command == protocol::LocalCommand::network_management){state_.management.reset();state_.management_supported=false;}
+            if (server_probe || request.command == protocol::LocalCommand::list || request.command == protocol::LocalCommand::diagnostics) state_.service_error=error.what();
+            if (request.command == protocol::LocalCommand::path_diagnostics) {state_.paths.reset();paths_supported_=!unsupported_command(error);}
+            if (request.command == protocol::LocalCommand::game_diagnostics) { state_.games.reset(); games_supported_ = !unsupported_command(error); }
+            if (request.command == protocol::LocalCommand::network_management) {
+                state_.management_supported=!unsupported_command(error);
+                if (!background_request(request)) {
+                    const auto operation=protocol::decode_management_request(request.payload);
+                    protocol::ManagementResult failed;
+                    failed.action=operation.action;
+                    failed.network_id=operation.network_id;
+                    failed.code=protocol::NetworkResultCode::internal_error;
+                    state_.last_management_operation=std::move(failed);
+                    ++state_.management_operation_generation;
+                }
+            }
             if (request.command == protocol::LocalCommand::peers) state_.peers.reset();
             if (request.command == protocol::LocalCommand::list) state_.networks.clear();
             if (request.command == protocol::LocalCommand::diagnostics ||

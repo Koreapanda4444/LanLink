@@ -28,6 +28,7 @@ struct NetworkSnapshot {
     std::vector<protocol::NetworkSummary> networks;
     std::string message;
     std::string error;
+    std::string service_error;
     bool service_online = false;
     bool busy = false;
     std::optional<protocol::LocalDiagnostics> diagnostics;
@@ -37,6 +38,8 @@ struct NetworkSnapshot {
     std::optional<protocol::GameDiagnostics> games;
     protocol::LocalActivity activity;
     std::optional<protocol::ManagementResult> management;
+    std::optional<protocol::ManagementResult> last_management_operation;
+    std::uint64_t management_operation_generation=0;
     std::uint64_t management_generation=0;
     std::chrono::steady_clock::time_point management_updated_at{};
     bool management_supported=true;

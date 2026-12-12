@@ -20,6 +20,16 @@ inline constexpr ImVec4 green{.24f,.84f,.62f,1};
 inline constexpr ImVec4 surface{.075f,.10f,.15f,1};
 inline constexpr ImVec4 raised{.11f,.15f,.22f,1};
 
+inline void prepare_popup(float width=520) {
+    const auto* viewport=ImGui::GetMainViewport();
+    const auto available=viewport->WorkSize;
+    width=(std::min)(px(width),(std::max)(px(240),available.x-px(24)));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(width,0),
+        ImVec2(width,(std::max)(px(200),available.y-px(24))));
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x+available.x*.5f,
+        viewport->WorkPos.y+available.y*.5f),ImGuiCond_Always,ImVec2(.5f,.5f));
+}
+
 inline bool button(const char* text,ImVec2 dimensions=ImVec2(0,34),bool primary=false) {
     if(primary) {
         ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.04f,.36f,.65f,1));

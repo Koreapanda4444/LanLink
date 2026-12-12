@@ -127,13 +127,6 @@ inline void configure_desktop_style(float scale=1) {
     style.Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0,0,0,.55f);
     style.ScaleAllSizes(scale);
 }
-inline void prepare_desktop_popup(float width = 520) {
-    const auto available = ImGui::GetMainViewport()->WorkSize;
-    width = (std::min)(design::px(width), (std::max)(design::px(240), available.x - design::px(24)));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0), ImVec2(width, (std::max)(design::px(200), available.y - design::px(24))));
-    const auto origin=ImGui::GetMainViewport()->WorkPos;
-    ImGui::SetNextWindowPos(ImVec2(origin.x+available.x*.5f,origin.y+available.y*.5f),ImGuiCond_Always,ImVec2(.5f,.5f));
-}
 class DesktopView {
 public:
     DesktopView(std::optional<core::UiLanguage> language,bool force_management,
@@ -313,7 +306,7 @@ public:
             if(ImGui::Selectable(tr("Use invitation")))servers_.paste_invitation();
             ImGui::EndCombo();
         }
-        if(active && ImGui::IsItemHovered())ImGui::SetTooltip("%s:%u",active->host.c_str(),active->port);
+        if(active && ImGui::IsItemHovered())ImGui::SetTooltip("%s\n%s:%u",active->name.c_str(),active->host.c_str(),active->port);
         ImGui::SameLine();ImGui::BeginDisabled(state.busy || !active);
         if(design::button(tr(connection_requested?"Disconnect":"Connect"),ImVec2(80,0),!connection_requested))attempt([&]{
             if(!connection_requested && active && !active->has_credential){servers_.edit_server(*active);return;}
@@ -517,9 +510,11 @@ public:
             }
         }
         ImGui::EndChild();
-        const char* notice=state.busy?tr("Updating..."):!local_error_.empty()?tr(local_error_.c_str()):
-            !state.server_error.empty()?tr(state.server_error.c_str()):!state.error.empty()?tr("Connection error"):
-            !state.message.empty()?tr(state.message.c_str()):"";
+        const char* notice=!local_error_.empty()?tr(local_error_.c_str()):
+            !state.server_error.empty()?tr(state.server_error.c_str()):!state.error.empty()?tr(state.error.c_str()):
+            !state.service_error.empty()?tr(state.service_error.c_str()):state.busy?tr("Updating..."):
+            !state.message.empty()?tr(state.message.c_str()):
+            state.servers && !state.servers->notice.empty()?tr(state.servers->notice.c_str()):"";
         if(*notice) {
             const auto p=ImGui::GetCursorScreenPos();const float width=ImGui::GetContentRegionAvail().x;
             const ImVec4 clip(p.x,p.y,p.x+width,p.y+ImGui::GetTextLineHeight());
@@ -529,7 +524,7 @@ public:
         }
         servers_.draw(networks_, state, preferences_.language);
         if (settings_open_) { ImGui::OpenPopup(tr("Settings")); settings_open_ = false; }
-        prepare_desktop_popup();
+        design::prepare_popup();
         bool settings_visible = true;
         if (ImGui::BeginPopupModal(tr("Settings"), &settings_visible, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
             int language = preferences_.language == lanlink::core::UiLanguage::korean ? 1 : 0;
@@ -584,10 +579,11 @@ public:
             ImGui::EndPopup();
         }
         if (diagnostics_open_) { ImGui::OpenPopup(tr("Diagnostics")); diagnostics_open_ = false; }
-        prepare_desktop_popup(600);
+        design::prepare_popup(600);
         bool diagnostics_visible = true;
         if (ImGui::BeginPopupModal(tr("Diagnostics"), &diagnostics_visible, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
             if(!state.error.empty())ImGui::TextWrapped("%s",state.error.c_str());
+            if(!state.service_error.empty())ImGui::TextWrapped("%s",tr(state.service_error.c_str()));
             if(!state.server_error.empty())ImGui::TextWrapped("%s",tr(state.server_error.c_str()));
             if(state.servers && !state.servers->notice.empty())ImGui::TextWrapped("%s",tr(state.servers->notice.c_str()));
             if (ImGui::CollapsingHeader(tr("Game network diagnostics"), ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -671,7 +667,7 @@ public:
         if (create_dialog_) { close_create_=false;ImGui::OpenPopup(tr("Create network")); create_dialog_ = false; }
         if (join_dialog_) { close_join_=false;ImGui::OpenPopup(tr("Join network")); join_dialog_ = false; }
         if (confirm_dialog_) { ImGui::OpenPopup(tr("Confirm network change")); confirm_dialog_ = false; }
-        prepare_desktop_popup(460);
+        design::prepare_popup(460);
         if (ImGui::BeginPopupModal(tr("Create network"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
             const float action_width=(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)*.5f;
             ImGui::TextUnformatted(tr("Name your private network."));
@@ -693,7 +689,7 @@ public:
             if(close_create_){ImGui::CloseCurrentPopup();close_create_=false;}
             ImGui::EndPopup();
         }
-        prepare_desktop_popup(480);
+        design::prepare_popup(480);
         if (ImGui::BeginPopupModal(tr("Join network"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
             const float action_width=(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)*.5f;
             ImGui::TextWrapped("%s",tr("Paste a network ID, invitation link or invitation code."));
@@ -714,7 +710,7 @@ public:
             if (!local_error_.empty()) ImGui::TextWrapped("%s", tr(local_error_.c_str()));
             ImGui::EndPopup();
         }
-        prepare_desktop_popup(460);
+        design::prepare_popup(460);
         if (ImGui::BeginPopupModal(tr("Confirm network change"), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
             const float action_width=(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)*.5f;
             if(close_confirmation_){ImGui::CloseCurrentPopup();close_confirmation_=false;}

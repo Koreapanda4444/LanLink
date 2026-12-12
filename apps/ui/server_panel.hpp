@@ -20,10 +20,12 @@ public:
     }
     void open_manager() { manager_=true; }
     void add_server() {
+        await_saved_=false;
         editing_.clear();name_.fill(0);host_.fill(0);pin_.fill(0);credential_.fill(0);code_.fill(0);
         port_=4433;edit_=true;trust_=false;remove_=false;registration_tab_=false;error_.clear();
     }
     void edit_server(const protocol::ServerProfile& p) {
+        await_saved_=false;
         editing_=p.id;copy(name_,p.name);copy(host_,p.host);copy(pin_,p.public_key_pin);port_=p.port;
         credential_.fill(0);code_.fill(0);trust_=p.public_key_pin.empty();remove_=false;error_.clear();edit_=true;registration_tab_=false;
     }
@@ -32,13 +34,6 @@ public:
         const auto t=[&](const char* en,const char* ko){return language==core::UiLanguage::korean?ko:en;};
         const auto send=[&](protocol::ServerRequest r){model.submit(protocol::LocalCommand::server_profiles,protocol::encode_server_request(r));};
         const auto safely=[&](auto fn){try{fn();error_.clear();}catch(const std::exception& e){error_=e.what();}};
-        const auto prepare_popup=[](float width) {
-            const auto size=ImGui::GetMainViewport()->WorkSize;
-            width=(std::min)(design::px(width),(std::max)(design::px(240),size.x-design::px(24)));
-            ImGui::SetNextWindowSizeConstraints(ImVec2(width,0),ImVec2(width,(std::max)(design::px(200),size.y-design::px(24))));
-            const auto origin=ImGui::GetMainViewport()->WorkPos;
-            ImGui::SetNextWindowPos(ImVec2(origin.x+size.x*.5f,origin.y+size.y*.5f),ImGuiCond_Always,ImVec2(.5f,.5f));
-        };
         const auto manager_title=std::string(t("Servers","서버"))+"###server-manager";
         const auto settings_title=std::string(t("Server settings","서버 설정"))+"###server-settings";
         const auto invitation_title=std::string(t("Invitation","초대"))+"###server-invitation";
@@ -52,7 +47,7 @@ public:
             if(!editing_.empty() && std::none_of(s.profiles.begin(),s.profiles.end(),[&](const auto& p){return p.id==editing_;}))editing_.clear();
         }
         if(manager_){ImGui::OpenPopup(manager_title.c_str());manager_=false;}
-        prepare_popup(520);
+        design::prepare_popup(520);
         bool manager_visible=true;
         if(ImGui::BeginPopupModal(manager_title.c_str(),&manager_visible,ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
             if(ImGui::BeginChild("server-list",design::size(0,180),ImGuiChildFlags_Borders)) {
@@ -85,7 +80,7 @@ public:
         }
         const auto paste_title=std::string(t("Use invitation","초대 사용"))+"###paste-invitation";
         if(paste_){ImGui::OpenPopup(paste_title.c_str());paste_=false;}
-        prepare_popup(500);
+        design::prepare_popup(500);
         bool paste_visible=true;
         if(ImGui::BeginPopupModal(paste_title.c_str(),&paste_visible,ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
             ImGui::TextUnformatted(t("Invitation link or code","초대 링크 또는 코드"));
@@ -98,7 +93,7 @@ public:
             ImGui::EndPopup();
         }
         if(edit_){ImGui::OpenPopup(settings_title.c_str());edit_=false;}
-        prepare_popup(520);
+        design::prepare_popup(520);
         bool settings_visible=true;
         if(ImGui::BeginPopupModal(settings_title.c_str(),&settings_visible,ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
             bool saved=false,registered=false;
@@ -164,14 +159,14 @@ public:
                 ImGui::EndTabBar();
             }
             ImGui::Separator();
-            if(ImGui::Button(t("Close","닫기"))){credential_.fill(0);code_.fill(0);remove_=false;ImGui::CloseCurrentPopup();}
+            if(ImGui::Button(t("Close","닫기"))){credential_.fill(0);code_.fill(0);remove_=false;await_saved_=false;ImGui::CloseCurrentPopup();}
             if(!state.server_error.empty())ImGui::TextWrapped("%s",core::localized_text(language,state.server_error).data());
             if(!error_.empty())ImGui::TextWrapped("%s",error_.c_str());
             ImGui::EndPopup();
         }
-        if(!settings_visible){credential_.fill(0);code_.fill(0);remove_=false;}
+        if(!settings_visible){credential_.fill(0);code_.fill(0);remove_=false;await_saved_=false;}
         if(review_){ImGui::OpenPopup(invitation_title.c_str());review_=false;}
-        prepare_popup(520);
+        design::prepare_popup(520);
         bool review_visible=true;
         if(ImGui::BeginPopupModal(invitation_title.c_str(),&review_visible,ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
             if(legacy_) {

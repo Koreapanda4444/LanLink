@@ -221,6 +221,8 @@ int run_cli(const int argc, wchar_t* argv[]) {
                 {parse_id<protocol::network_id_size>(argv[2]),
                  parse_id<protocol::network_device_id_size>(argv[3])});
             break;
+        default:
+            throw std::invalid_argument("unsupported command-line operation");
         }
 
         std::uint64_t epoch=0;

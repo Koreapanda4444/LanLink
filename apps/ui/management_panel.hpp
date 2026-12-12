@@ -18,7 +18,7 @@ private:
     std::array<char,40> subnet_{};
     std::array<bool,2> local_options_{};
     bool dirty_=false,local_dirty_=false,open_=false,forced_=false,awaiting_=false;
-    std::uint64_t generation_=0;
+    std::uint64_t generation_=0,operation_generation_=0;
     std::chrono::steady_clock::time_point refresh_{};
 };
 }

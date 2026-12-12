@@ -26,15 +26,28 @@ void ManagementPanel::draw(NetworkModel& model,const NetworkSnapshot& state,cons
     if(force_open && !forced_){open_=true;forced_=true;}
     if(ImGui::Button(tr("Network management")))open_=true;
     if(open_){ImGui::OpenPopup("Network management###management");open_=false;refresh_={};}
-    const auto size=ImGui::GetIO().DisplaySize;
+    design::prepare_popup(820);
+    const auto size=ImGui::GetMainViewport()->WorkSize;
     ImGui::SetNextWindowSize(ImVec2((std::min)(design::px(820),size.x-design::px(40)),(std::min)(design::px(650),size.y-design::px(60))),ImGuiCond_FirstUseEver);
     const auto title=std::string(tr("Network management"))+"###management";
     if(!ImGui::BeginPopupModal(title.c_str(),nullptr,ImGuiWindowFlags_NoSavedSettings))return;
-    if(network_!=selected.network_id){network_=selected.network_id;draft_={};dirty_=false;generation_=0;refresh_={};route_gateway_={};error_.clear();}
+    if(network_!=selected.network_id){network_=selected.network_id;draft_={};dirty_=false;awaiting_=false;generation_=0;operation_generation_=state.management_operation_generation;refresh_={};route_gateway_={};error_.clear();}
+    if(operation_generation_!=state.management_operation_generation) {
+        operation_generation_=state.management_operation_generation;
+        const auto& result=state.last_management_operation;
+        if(awaiting_ && result && result->network_id==network_) {
+            awaiting_=false;
+            if(result->code==NetworkResultCode::success) {
+                draft_=result->policy;dirty_=false;error_.clear();
+            } else {
+                error_=state.error.empty()?tr(network_result_code_name(result->code).data()):tr(state.error.c_str());
+            }
+        }
+    }
     const auto inspect=[&]{ManagementRequest q;q.network_id=network_;model.submit(LocalCommand::network_management,encode_management_request(q));};
     if(connected && now>=refresh_){if(state.management_supported)inspect();model.submit(LocalCommand::routing_options);refresh_=now+std::chrono::seconds(2);}
     const auto* current=state.management && state.management->network_id==network_ && state.management->code==NetworkResultCode::success ? &*state.management : nullptr;
-    if(current && generation_!=state.management_generation){generation_=state.management_generation;if(!dirty_ || (awaiting_ && current->action==ManagementAction::replace_policy)){draft_=current->policy;dirty_=false;awaiting_=false;error_.clear();}}
+    if(current && generation_!=state.management_generation){generation_=state.management_generation;if(!dirty_){draft_=current->policy;}}
     if(state.routing_options && !local_dirty_)local_options_=*state.routing_options;
     const bool owner=own==selected.owner_device_id;
     const bool manager=owner || (current && current->policy.managed && policy_role(current->policy,own)==AccessRole::administrator);
@@ -98,8 +111,8 @@ void ManagementPanel::draw(NetworkModel& model,const NetworkSnapshot& state,cons
                 auto role=policy_role(draft_,d);std::string group(policy_group(draft_,d));bool changed=false;
                 ImGui::BeginDisabled(!owner || d==selected.owner_device_id);
                 const auto role_name=[&](AccessRole r){return r==AccessRole::administrator?tr("Administrator"):r==AccessRole::restricted?tr("Restricted member"):tr("Member");};
-                ImGui::SetNextItemWidth(design::px(210));if(ImGui::BeginCombo("##member-role",d==selected.owner_device_id?tr("Owner"):role_name(role))){for(const auto r:{AccessRole::member,AccessRole::administrator,AccessRole::restricted})if(ImGui::Selectable(role_name(r),role==r)){role=r;changed=true;}ImGui::EndCombo();}ImGui::EndDisabled();
-                ImGui::SameLine();ImGui::SetNextItemWidth(design::px(200));changed|=group_combo("##member-group",group,false);
+                ImGui::TextUnformatted(tr("Role"));ImGui::SetNextItemWidth(-1);if(ImGui::BeginCombo("##member-role",d==selected.owner_device_id?tr("Owner"):role_name(role))){for(const auto r:{AccessRole::member,AccessRole::administrator,AccessRole::restricted})if(ImGui::Selectable(role_name(r),role==r)){role=r;changed=true;}ImGui::EndCombo();}ImGui::EndDisabled();
+                ImGui::TextUnformatted(tr("Group"));ImGui::SetNextItemWidth(-1);changed|=group_combo("##member-group",group,false);
                 if(changed){auto found=std::find_if(draft_.members.begin(),draft_.members.end(),[&](const auto& m){return m.device==d;});if(found==draft_.members.end())draft_.members.push_back({d,role,group});else{found->role=role;found->group=group;}dirty_=true;}
                 if(owner && std::any_of(draft_.members.begin(),draft_.members.end(),[&](const auto& m){return m.device==d;})){ImGui::SameLine();if(ImGui::SmallButton(tr("Clear assignment"))){std::erase_if(draft_.members,[&](const auto& m){return m.device==d;});dirty_=true;}}
                 ImGui::PopID();

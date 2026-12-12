@@ -5,6 +5,8 @@ namespace {
 constexpr std::array catalog{
     Translation{"Network","네트워크"},
     Translation{"Tools","도구"},
+    Translation{"Role","역할"},
+    Translation{"Group","그룹"},
     Translation{"Connect","연결"},
     Translation{"Server","서버"},
     Translation{"New network","만들기"},
@@ -164,7 +166,7 @@ constexpr std::array catalog{
     Translation{"Cannot locate LanLink.","LanLink 실행 파일을 찾지 못했습니다."},
     Translation{"Service start was cancelled or could not be requested.","서비스 시작이 취소되었거나 시작을 요청하지 못했습니다."},
     Translation{"Account (optional)","계정 (선택 사항)"},
-    Translation{"Group your devices. Server registration works without an account.","계정으로 내 기기를 묶을 수 있습니다. 계정 없이 릴레이 토큰만으로도 사용할 수 있습니다."},
+    Translation{"Group your devices. Server registration works without an account.","계정으로 내 기기를 묶을 수 있습니다. 계정 없이도 개별 기기를 서버에 등록할 수 있습니다."},
     Translation{"Refresh account","계정 새로고침"},
     Translation{"Account or device name","계정 또는 기기 이름"},
     Translation{"Create optional account","선택 계정 만들기"},
