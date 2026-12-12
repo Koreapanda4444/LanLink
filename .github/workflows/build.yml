@@ -168,11 +168,21 @@ jobs:
       run: |
         $exe = (Get-ChildItem artifacts/*.exe | Select-Object -First 1).FullName
         $target = Join-Path $env:RUNNER_TEMP 'LanLink-progress-check'
+        $data = Join-Path $env:ProgramData 'LanLink'
         if (Get-Service LanLink -ErrorAction SilentlyContinue) { throw 'Unexpected existing LanLink service on the build runner.' }
-        foreach ($mode in 'install', 'repair', 'modify', 'uninstall') {
-          $log = Join-Path $env:RUNNER_TEMP "LanLink-$mode-progress.log"
+        if (Test-Path $data) { throw 'Unexpected existing LanLink data on the build runner.' }
+        $retained = @{}
+        $uiHash = $null
+        $modes = @('install', 'repair', 'modify', 'uninstall', 'install', 'uninstall')
+        for ($step = 0; $step -lt $modes.Count; $step++) {
+          $mode = $modes[$step]
+          $purge = $mode -eq 'uninstall' -and $step -eq $modes.Count - 1
+          if ($mode -eq 'repair') { Remove-Item (Join-Path $target 'bin/lanlink-ui.exe') -Force }
+          $log = Join-Path $env:RUNNER_TEMP "LanLink-$step-$mode-progress.log"
           $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LANG=en', '/NoStart=1', "/MODE=$mode", ('/DIR="{0}"' -f $target), ('/LOG="{0}"' -f $log))
-          if ($mode -eq 'uninstall') { $arguments += '/RemoveData=1' }
+          if ($purge) { $arguments += '/RemoveData=1' }
+          if ($mode -eq 'install') { $arguments += '/Cli=1' }
+          if ($mode -eq 'modify') { $arguments += @('/Cli=0', '/StartMenu=0', '/Desktop=0') }
           $process = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru
           if ($process.ExitCode -ne 0) {
             Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 60
@@ -187,6 +197,47 @@ jobs:
           }
           if (-not ($events | Where-Object { $_.value -gt 20 -and $_.value -lt 98 -and $_.stage -ne 'prepare' })) { throw "$mode did not show live backend progress." }
           Write-Output "$mode : $($events.Count) progress updates, monotonic 0-100%."
+          if ($step -eq 0) {
+            $uiHash = (Get-FileHash (Join-Path $target 'bin/lanlink-ui.exe') -Algorithm SHA256).Hash
+            Start-Service -Name LanLink
+            try {
+              $ready = $false
+              $deadline = (Get-Date).AddSeconds(20)
+              do {
+                try {
+                  $status = & (Join-Path $target 'bin/lanlink-ui-cli.exe') diagnostics 2>&1 | Out-String
+                  $ready = $LASTEXITCODE -eq 0 -and $status.Contains('server configuration: unconfigured')
+                } catch { $ready = $false }
+                if (-not $ready) { Start-Sleep -Milliseconds 200 }
+              } while (-not $ready -and (Get-Date) -lt $deadline)
+              if (-not $ready) { throw 'Installed service did not start without a configured server.' }
+            } finally { Stop-Service -Name LanLink }
+            Add-Content -LiteralPath (Join-Path $data 'client.conf') -Value '# retained user settings'
+            $profiles = Join-Path $data 'profiles'
+            New-Item -ItemType Directory -Path $profiles -Force | Out-Null
+            foreach ($name in 'retained.identity', 'retained.credential') {
+              [IO.File]::WriteAllText((Join-Path $profiles $name), 'isolated installer preservation fixture')
+            }
+            foreach ($path in (Join-Path $data 'client.conf'), (Join-Path $profiles 'retained.identity'), (Join-Path $profiles 'retained.credential')) {
+              $retained[$path] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+            }
+          }
+          if ($purge) {
+            if (Test-Path $data) { throw 'Explicit data removal left the data directory behind.' }
+          } else {
+            foreach ($path in $retained.Keys) {
+              if (-not (Test-Path -LiteralPath $path) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $retained[$path]) {
+                throw "$mode changed retained user data: $path"
+              }
+            }
+          }
+          if ($mode -eq 'uninstall') {
+            if ((Test-Path $target) -or (Get-Service LanLink -ErrorAction SilentlyContinue)) { throw 'Uninstall left its program or service behind.' }
+          } else {
+            if (-not (Get-Service LanLink -ErrorAction SilentlyContinue)) { throw "$mode did not register the service." }
+            if ((Get-FileHash (Join-Path $target 'bin/lanlink-ui.exe') -Algorithm SHA256).Hash -ne $uiHash) { throw "$mode did not restore the application." }
+            if ($mode -eq 'modify' -and (Test-Path (Join-Path $target 'bin/lanlink-ui-cli.exe'))) { throw 'Modify did not remove the optional CLI.' }
+          }
         }
         if (Test-Path $target) { throw 'Installer validation left its program directory behind.' }
         if (Get-Service LanLink -ErrorAction SilentlyContinue) { throw 'Installer validation left its service behind.' }
