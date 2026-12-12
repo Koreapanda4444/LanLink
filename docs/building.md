@@ -2,6 +2,8 @@
 
 C++20, CMake 3.24 이상, 저장소 vcpkg baseline과 일치하는 vcpkg가 필요하다. `VCPKG_ROOT`를 지정한 뒤 사용한다.
 
+Linux 클라이언트 배포물은 지원 기준인 Ubuntu 24.04 러너에서 빌드한다. 최신 러너로 자동 전환해 더 새로운 glibc 심볼을 요구하지 않도록 빌드 OS를 고정한다. Relay는 별도로 Oracle Linux 9에서 glibc 2.34 기준으로 빌드한다.
+
 | 플랫폼 | 구성 | 빌드 |
 |---|---|---|
 | Windows x64 | `cmake --preset windows-client` | `cmake --build --preset windows-client` |
@@ -21,6 +23,14 @@ python3 release/check_client_install.py build/portable-client
 # macOS
 python3 release/check_client_install.py build/macos-client/portable-client
 ```
+
+Linux CI는 같은 미설정 서비스에 실제 GUI를 연결해 영어·한국어 기본 화면을 캡처한다. Xvfb·소프트웨어 OpenGL·Noto CJK 글꼴을 사용하며 결과는 `LanLink-desktop-review` artifact에 보관한다. 로컬에서 같은 확인을 실행하려면 다음 명령을 사용한다.
+
+```sh
+python3 release/check_client_install.py build/portable-client --desktop-dir build/desktop-review
+```
+
+이 캡처는 기본 500×750 화면 확인이다. Windows의 각 DPI 배율과 macOS Retina 실화면 검증을 대신하지 않는다.
 
 Linux의 독립 Relay 두 개와 실제 클라이언트 서비스 흐름은 격리된 빌드 러너에서 검사한다. TUN 권한이 필요하므로 CI에서는 다음 명령을 사용한다.
 

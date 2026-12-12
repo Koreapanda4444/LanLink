@@ -41,7 +41,7 @@ jobs:
         presentation = False
         if os.environ['CHANGE_EVENT'] == 'push' and base and set(base) != {'0'}:
             files = subprocess.check_output(['git', 'diff', '--name-only', base, os.environ['CHANGE_HEAD']], text=True).splitlines()
-            exact = {'README.md', 'apps/ui/design.hpp', 'src/core/localization.cpp', 'release/1.0.0.md', 'release/INSTALL.md', 'release/preview.json'}
+            exact = {'README.md', 'README.ko.md', 'apps/ui/design.hpp', 'src/core/localization.cpp', 'release/1.0.0.md', 'release/INSTALL.md', 'release/preview.json'}
             prefixes = ('assets/branding/', 'packaging/windows/languages/', 'docs/')
             presentation = bool(files) and all(p in exact or p.startswith(prefixes) for p in files)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
@@ -464,6 +464,7 @@ jobs:
   push:
     paths-ignore:
     - README.md
+    - README.ko.md
     - release/promote.json
     - .github/workflows/promote-release.yml
   pull_request: null

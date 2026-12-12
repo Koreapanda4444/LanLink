@@ -1,4 +1,4 @@
-# Managed networks (v0.7 development)
+# Managed networks
 
 Existing networks retain their original mesh behavior. An owner can explicitly enable a
 managed policy. Managed mesh is default deny: matching allow rules permit a device pair;
@@ -39,10 +39,11 @@ continues to see ciphertext only. LAN return routes and firewall access must be 
 by the LAN administrator; LanLink does not silently configure NAT.
 
 Local configuration defaults `accept_routed_subnets=false` and `gateway_forwarding=false`.
-Remote approval cannot enable either option on a host. Windows client routes are owned
-by LanLink and removed on policy withdrawal, disconnect and clean shutdown. DNS and
-the Internet default route are never changed. The optional Linux TAP backend does not
-install routed subnets; full Linux/macOS L3 adapters belong to the next milestone.
+Remote approval cannot enable either option on a host. Windows Wintun, Linux TUN and
+macOS utun support client-side approved private routes. LanLink removes its routes on
+policy withdrawal, disconnect and clean shutdown. DNS and the Internet default route
+are never changed. The optional Linux TAP backend does not install routed subnets.
+Gateway forwarding is available only through the Windows backend described below.
 
 Windows gateway forwarding uses a dynamic Windows Filtering Platform session at the
 IPv4 forwarding layer. The LanLink interface is blocked in both directions except for
@@ -101,7 +102,7 @@ cannot read them. Age filtering also applies when reading an inactive network. T
 a bounded operational history, not a tamper-proof compliance ledger. Relay operators
 retain administrative control of the database.
 
-In the Windows desktop, choose **Network management**. Draft changes in Topology,
+In the desktop, select a network and choose **Network management**. Draft changes in Topology,
 Access rules, Groups and roles, or Gateways and routes, then use **Preview changes**
 and review allowed/blocked device-pair counts before applying. The desktop keeps a
 stale draft until it is explicitly reloaded; the relay rejects its old revision. Members

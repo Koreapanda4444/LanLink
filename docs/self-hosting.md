@@ -8,7 +8,7 @@ v1.0.0의 지역 Relay는 하나의 영구 중앙 authority를 공유한다. 중
 
 ## 1. 패키지와 키 준비
 
-검증된 ZIP/EXE/Linux/macOS 패키지는 CI의 `LanLink-1.0.0-release` artifact에 함께 보관된다. 자체 서버에는 `LanLink-relay-1.0.0-linux-x86_64.tar.gz`를 사용한다. `SHA256SUMS`와 `release-manifest.json`의 소스 SHA를 확인하고 중앙·지역 모두 같은 패키지를 사용한다. 소스 빌드는 `deploy/linux/build-relay.sh`가 `vcpkg.json`의 고정 baseline을 확인한다.
+패키지는 [최신 공식 릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 받는다. 자체 서버에는 `LanLink-relay-1.0.0-linux-x86_64.tar.gz`를 사용한다. `SHA256SUMS`와 `release-manifest.json`의 소스 SHA를 확인하고 중앙·지역 모두 같은 패키지를 사용한다. CI의 `LanLink-1.0.0-release` artifact는 아직 게시하지 않은 소스 변경을 확인하는 별도 빌드다. 소스 빌드는 `deploy/linux/build-relay.sh`가 `vcpkg.json`의 고정 baseline을 확인한다.
 
 Oracle Linux 9의 런타임 도구:
 
@@ -96,7 +96,7 @@ sudo systemctl status lanlink-relay
 
 기본 포트는 TCP/UDP 4433이다. 지역의 수신 포트는 제공자 방화벽에서도 두 프로토콜을 허용한다. 중앙의 TCP 수신은 지역 노드에서 접근 가능해야 한다. 중앙도 광고한다면 클라이언트의 TCP/UDP 접근이 필요하다. 설치기는 실행 중인 firewalld의 지정 포트만 관리한다. 다른 방화벽·DNS·클라우드 보안 그룹은 운영자가 설정한다. `--no-firewall`은 설치기의 방화벽 수정을 생략한다. generated config의 포트와 다른 `--port`는 거부한다. `--no-start`와 `--root /absolute/staging`으로 시작을 생략하거나 호스트에 영향을 주지 않는 설치 검사를 할 수 있다.
 
-서비스 계정 `lanlink`, `NoNewPrivileges`, `ProtectSystem=strict`, 제한된 capability, 자동 재시작 정책은 기존 unit에 유지한다. 상태는 `/var/lib/lanlink`, 설정·TLS 자료는 `/etc/lanlink`, 로그는 `/var/log/lanlink`에 보관한다.
+서비스 계정 `lanlink-relay`, `NoNewPrivileges`, `ProtectSystem=strict`, 제한된 capability, 자동 재시작 정책은 기존 unit에 유지한다. 상태는 `/var/lib/lanlink`, 설정·TLS 자료는 `/etc/lanlink`, 로그는 `/var/log/lanlink`에 보관한다.
 
 ## 4. catalog와 클라이언트 배포
 
@@ -108,7 +108,9 @@ python3 self-hosting/serve.py --catalog /srv/lanlink/relays.bin \
 ./bin/lanlink-directory-sign --verify DIRECTORY_PUBLIC_KEY /srv/lanlink/relays.bin
 ```
 
-클라이언트의 기존 설정·장치 identity·토큰은 보존하고 `client-bootstrap.conf`의 세 항목만 병합한다. 클라이언트에는 중앙에서 사용하는 인증 토큰을 전달한다. `directory_relay_id`를 지정하면 해당 노드로 고정한다. 수동 접속 설정도 유지한다.
+일반 클라이언트는 앱에서 서버나 초대를 등록하고 중앙 authority가 발급한 개별 기기 인증 정보로 연결한다. 중앙의 master token을 사용자에게 전달하지 않는다. 등록 요청은 지역 앞단을 통해 중앙으로 전달되며, 발급·철회 명령은 중앙에서 실행한다. 자세한 절차는 [서버 등록·초대 안내](server-onboarding.md)를 따른다.
+
+선택적 Directory를 사용하는 수동 관리 구성에서는 기존 설정·기기 identity·개별 인증 정보를 보존하고 `client-bootstrap.conf`의 세 항목만 병합한다. `directory_relay_id`를 지정하면 해당 노드로 고정한다. 일반적인 앱 내 서버 등록에는 Directory 설정이 필요하지 않다.
 
 catalog는 1시간 유효하다. 보호된 관리 머신에서 **30분 이내 주기**로 새 rollout 디렉터리에 재생성하고 HTTPS 서버의 공개 파일을 임시 파일→rename으로 교체한다. 같은 inventory의 갱신은 같은 revision을 유지할 수 있다. topology·키·endpoint 변경은 revision을 올린다. 갱신이 멈추면 만료된 catalog로 새 연결하지 않으므로 발행 작업·유효 기간을 운영 모니터링에 포함한다. 제공된 도구가 scheduler나 원격 업로드를 자동 등록하지는 않는다.
 
