@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        - os: ubuntu-latest
+        - os: ubuntu-24.04
           triplet: x64-linux
         - os: windows-latest
           triplet: x64-windows
@@ -143,7 +143,14 @@ jobs:
       run: cmake --build build --target lanlink_client_archive
     - name: Check packaged Linux client installation and idle service
       if: runner.os == 'Linux' && steps.scope.outputs.presentation_only != 'true'
-      run: python3 release/check_client_install.py build/portable-client
+      run: python3 release/check_client_install.py build/portable-client --desktop-dir build/desktop-review
+    - name: Preserve native Linux desktop captures
+      if: runner.os == 'Linux' && steps.scope.outputs.presentation_only != 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: LanLink-desktop-review
+        path: build/desktop-review/*.png
+        if-no-files-found: error
     - name: Check native Linux server registration and network flow
       if: runner.os == 'Linux' && steps.scope.outputs.presentation_only != 'true'
       run: sudo python3 release/check_client_flow.py build/lanlink-relay build/portable-client/bin/lanlink-service build/portable-client/bin/lanlink-ui-cli

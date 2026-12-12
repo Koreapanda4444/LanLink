@@ -14,9 +14,11 @@ def run(arguments, **kwargs):
                           capture_output=True, timeout=20, **kwargs).stdout
 
 
-def check(package, service_check=True):
+def check(package, service_check=True, desktop_directory=None):
     metadata = json.loads((package / 'build-info.json').read_text())
     mac = sys.platform == 'darwin'
+    if desktop_directory is not None and (mac or not service_check):
+        raise ValueError('Desktop capture requires the Linux service check and Xvfb')
     if metadata['system'] != ('Darwin' if mac else 'Linux'):
         raise RuntimeError('The package must be checked on its native operating system')
     service, cli = (package / 'bin' / name for name in ('lanlink-service', 'lanlink-ui-cli'))
@@ -63,6 +65,16 @@ def check(package, service_check=True):
                         return run([cli, *arguments], env=environment)
                     if 'server configuration: unconfigured' not in request('diagnostics'):
                         raise RuntimeError('Missing server was reported as a connection error')
+                    if desktop_directory is not None:
+                        desktop_directory.mkdir(parents=True, exist_ok=True)
+                        for language in ('en', 'ko'):
+                            capture = desktop_directory / f'desktop-{language}.png'
+                            run(['xvfb-run', '-a', package / 'bin/lanlink-ui', '--language', language,
+                                 '--screenshot', capture],
+                                env=dict(environment, LIBGL_ALWAYS_SOFTWARE='1'))
+                            if not capture.is_file() or capture.stat().st_size < 1000:
+                                raise RuntimeError('Native desktop did not produce a capture')
+                        print('Native Linux desktop: English and Korean frames captured with an unconfigured service')
                     request('server-add', 'Isolated fixture', '127.0.0.1', '4433')
                     listing = request('server-list')
                     if '\nselected: \n' not in listing or 'Isolated fixture' not in listing:
@@ -86,5 +98,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('package', type=Path)
     parser.add_argument('--skip-service', action='store_true', help='Check only staged installation when local sockets are unavailable')
+    parser.add_argument('--desktop-dir', type=Path, help='Capture English and Korean Linux desktops using Xvfb')
     args = parser.parse_args()
-    check(args.package.resolve(), not args.skip_service)
+    check(args.package.resolve(), not args.skip_service,
+          args.desktop_dir.resolve() if args.desktop_dir else None)
