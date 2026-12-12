@@ -48,7 +48,7 @@ def reload_service():
     if not MAC:
         run(["/usr/bin/systemctl", "daemon-reload"])
 
-def start_service(unit):
+def start_service(unit, enable=True):
     if MAC:
         deadline = time.monotonic() + 10
         while True:
@@ -61,7 +61,8 @@ def start_service(unit):
                 raise RuntimeError("launchd bootstrap failed: " + result.stderr.decode(errors="replace").strip())
             time.sleep(0.1)
     else:
-        run(["/usr/bin/systemctl", "enable", "--now", "lanlink-client.service"])
+        run(["/usr/bin/systemctl", "enable", "--now", "lanlink-client.service"] if enable else
+            ["/usr/bin/systemctl", "start", "lanlink-client.service"])
 
 def access_group(user):
     try:
@@ -217,34 +218,49 @@ def install_main():
             reload_service()
             if not args.no_start:
                 start_attempted = True
-                start_service(unit)
+                start_service(unit, enable=previous_unit is None)
         if backup.exists():
-            shutil.rmtree(backup)
+            try:
+                shutil.rmtree(backup)
+            except OSError as error:
+                print(f"Installed successfully; previous program cleanup failed at {backup}: {error}", file=sys.stderr)
         print(f"Installed LanLink {metadata['version']} in {prefix}")
         print("Open LanLink. The service can wait without a registered server.")
         if args.user and live:
             print("Sign out and back in to activate control group membership.")
-    except BaseException:
-        if start_attempted and active():
-            stop_service()
+    except BaseException as failure:
+        rollback_errors = []
+        def recover(operation):
+            try:
+                operation()
+            except BaseException as error:
+                rollback_errors.append(str(error))
+
+        def stop_new_service():
+            if start_attempted:
+                if not MAC and previous_unit is None:
+                    run(["/usr/bin/systemctl", "disable", "--now", "lanlink-client.service"])
+                elif active():
+                    stop_service()
+
+        recover(stop_new_service)
         if installed:
-            shutil.rmtree(prefix)
+            recover(lambda: shutil.rmtree(prefix))
         if backup.exists():
-            backup.rename(prefix)
-        if previous_unit is None:
-            unit.unlink(missing_ok=True)
-        else:
-            unit.write_bytes(previous_unit)
-        restore_desktop(desktop, previous_desktop)
+            recover(lambda: backup.rename(prefix))
+        recover(lambda: unit.unlink(missing_ok=True) if previous_unit is None else unit.write_bytes(previous_unit))
+        recover(lambda: restore_desktop(desktop, previous_desktop))
         if mime_changed:
-            if previous_mime is None:mime_path.unlink(missing_ok=True)
-            else:mime_path.write_bytes(previous_mime)
+            recover(lambda: mime_path.unlink(missing_ok=True) if previous_mime is None else mime_path.write_bytes(previous_mime))
         for target in created:
-            target.unlink(missing_ok=True)
+            recover(lambda target=target: target.unlink(missing_ok=True))
         if live:
-            reload_service()
-            if was_active:
-                start_service(unit)
+            recover(reload_service)
+            if was_active and not rollback_errors:
+                recover(lambda: start_service(unit, enable=False))
+        if rollback_errors:
+            retained = f" Previous program retained at {backup}." if backup.exists() else ""
+            raise RuntimeError("Installation failed and rollback was incomplete: " + "; ".join(rollback_errors) + retained) from failure
         raise
     finally:
         if temporary.exists():
