@@ -12,6 +12,12 @@ Linux 클라이언트 배포물은 지원 기준인 Ubuntu 24.04 러너에서 �
 
 Windows는 Visual Studio 개발자 명령 프롬프트에서 구성한다. EXE/ZIP 패키지에는 `LANLINK_PACKAGE_WINDOWS_CLIENT=ON`과 공식 Wintun DLL·라이선스 경로가 필요하다. Linux 데스크톱은 `LANLINK_BUILD_DESKTOP=ON`으로 구성한다. Linux Relay 패키지는 `bash deploy/linux/build-relay.sh`로 생성한다. Linux/macOS 클라이언트 패키지는 `lanlink_client_archive` 빌드 대상을 사용한다.
 
+## 내부 소스 구성
+
+Relay QUIC 서버와 클라이언트 구현은 `src/transport/quic_server.cpp`와 `quic_client.cpp`에 있으며, 송신 버퍼와 공통 연결 처리는 내부 전용 `quic_common.hpp/.cpp`를 공유한다. 공개 인터페이스는 `include/lanlink/transport/quic.hpp`를 유지한다.
+
+`src/storage/sqlite.hpp/.cpp`는 내부 SQLite statement·transaction 처리를 담당한다. 스키마와 Relay 레코드 저장 로직, 트랜잭션 경계는 `relay_store.cpp`에 유지한다. 데스크톱 UI는 `desktop_view.cpp`의 화면 구성, `desktop_state.cpp`의 상태 갱신, `desktop_network.cpp`의 네트워크 화면, `desktop_dialogs.cpp`의 대화상자, `desktop_style.cpp`의 스타일로 나뉜다. Windows와 SDL 데스크톱 대상은 CMake의 `LANLINK_DESKTOP_SOURCES` 목록을 공유하며 빌드 명령은 동일하다.
+
 ## 패키지 확인
 
 CI는 Windows·Linux·macOS 제품과 Linux Relay 패키지를 생성하고 소스 정보·의존성 provenance·무결성·체크섬을 확인한다. Windows에서는 실제 Setup EXE의 설치·수정·복구·제거와 단조 증가하는 진행률, 미설정 서비스 시작, 누락된 실행 파일 복원, 선택적 CLI 제거를 실행 확인한다. 설정·기기 파일의 바이트가 유지관리·기본 제거·재설치 후 보존되는지 확인하고, 명시적 데이터 삭제도 별도로 검사한다.

@@ -14,7 +14,7 @@
 
 | 경계/공격자 | 적용된 방어 | 구현 위치 |
 |---|---|---|
-| 비인가 원격 연결·인증 proof 재전송 | nonce·장치 서명·토큰 proof·인증 만료·상태 전이·접속 상한 | `src/auth/handshake.cpp`, `src/transport/quic.cpp` |
+| 비인가 원격 연결·인증 proof 재전송 | nonce·장치 서명·토큰 proof·인증 만료·상태 전이·접속 상한 | `src/auth/handshake.cpp`, `src/transport/quic_server.cpp`, `src/transport/quic_client.cpp` |
 | 승인되지 않은 peer·폐기된 멤버십 | 네트워크/장치/세션/epoch binding, 정책 lease, 추방·재키잉 | `src/p2p/peer_authorization.cpp`, `src/auth/packet_crypto.cpp` |
 | ciphertext 변조·재전송·다른 네트워크 유입 | AES-256-GCM AAD와 replay window, 검증 후 전달 | `src/auth/packet_crypto.cpp`, `src/relay/network_service.cpp` |
 | 위조 Directory·Relay 상태 | scope·revision·만료·공개 키 고정, TLS·nonce·ID·authority·용량 확인 | `src/auth/directory.cpp`, `src/transport/directory_fetch.cpp` |
