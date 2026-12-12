@@ -41,8 +41,8 @@ jobs:
         presentation = False
         if os.environ['CHANGE_EVENT'] == 'push' and base and set(base) != {'0'}:
             files = subprocess.check_output(['git', 'diff', '--name-only', base, os.environ['CHANGE_HEAD']], text=True).splitlines()
-            exact = {'README.md', 'packaging/windows/LanLink.iss', '.github/workflows/build.yml', 'release/1.0.0.md', 'release/INSTALL.md', 'release/preview.json'}
-            prefixes = ('apps/ui/', 'assets/branding/', 'packaging/windows/languages/', 'docs/')
+            exact = {'README.md', 'apps/ui/design.hpp', 'src/core/localization.cpp', 'release/1.0.0.md', 'release/INSTALL.md', 'release/preview.json'}
+            prefixes = ('assets/branding/', 'packaging/windows/languages/', 'docs/')
             presentation = bool(files) and all(p in exact or p.startswith(prefixes) for p in files)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write('presentation_only=' + str(presentation).lower() + '\n')
