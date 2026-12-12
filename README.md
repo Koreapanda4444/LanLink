@@ -2,40 +2,57 @@
 
 # LanLink
 
-Windows·Linux·macOS 기기를 가상 IPv4 네트워크로 연결하는 프로그램이다. 게임이나 일반 애플리케이션에서 상대 기기의 LanLink IP로 접속한다. 예를 들어 게임 서버의 가상 IP가 `10.77.0.2`라면 `10.77.0.2:8211`처럼 사용한다.
+Windows·Linux·macOS PC를 가상 IPv4 네트워크로 연결하는 프로그램이다. 같은 네트워크에 참여한 PC끼리 LanLink IP로 접속해 LAN 멀티플레이 게임이나 일반 애플리케이션을 사용한다. 게임 서버의 가상 IP가 `10.77.0.2`이고 포트가 `8211`이라면 `10.77.0.2:8211`로 접속한다.
 
-Windows 서비스·Linux systemd·macOS launchd가 연결과 가상 어댑터를 유지하고, 데스크톱 UI에서 네트워크 생성·가입·기기 승인·가상 IP 복사를 처리한다. QUIC UDP를 사용하며 연결할 수 없으면 TLS TCP로 전환한다. 가상 네트워크 패킷은 클라이언트 사이에서 암호화하고 릴레이는 암호문을 전달한다.
+[최신 공식 릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest) · [설치 안내](release/INSTALL.md) · [서버 등록과 초대](docs/server-onboarding.md)
 
-## 설치
+## 주요 기능
 
-최신 `main`은 설치·서버 연결·개별 기기 인증 구조를 개편했다. Windows Setup은 서버 주소·포트·토큰 입력 없이 설치하며 동일 EXE에서 Modify·Repair·Uninstall을 제공한다. Linux/macOS도 서버 정보 없이 설치한다. 등록된 서버가 없어도 앱과 서비스가 정상 실행된다.
+- 여러 서버 프로필을 저장하고 연결·전환·해제한다. 서버별 기기 ID·인증 정보·신뢰 지문을 분리한다.
+- 운영자가 발급한 일회용 코드로 기기를 등록한다. 일반 사용자는 서버의 관리용 토큰을 받을 필요가 없다.
+- 네트워크 생성·가입·승인·초대·멤버 관리와 가상 IP 복사를 제공한다.
+- Direct P2P, QUIC/UDP Relay, TLS/TCP fallback을 사용하며 패킷은 클라이언트 사이에서 종단 간 암호화한다.
+- 관리형 네트워크의 역할·허용/차단 정책·허브/스포크와 승인된 사설 경로를 관리한다.
+- 서비스가 연결과 가상 어댑터를 유지하고, 한국어·영어 데스크톱 UI에서 연결 상태와 멤버·통신 경로를 확인한다.
 
-앱의 **서버 추가 → 운영자의 일회용 코드로 기기 등록 → 연결 → 네트워크 생성·가입** 순서로 사용한다. 서버별 identity·인증 정보·신뢰 지문을 분리하여 여러 프로필을 저장하고 전환할 수 있다. `lanlink://` 초대는 서버·지문·네트워크를 보여 주고 명시적 승인 후 연결한다. 공식 서버나 공용 Directory는 필요 없다. 운영자 master token은 클라이언트에 전달하지 않는다. [서버 등록·초대 안내](docs/server-onboarding.md)를 참고한다.
+## 설치하고 연결하기
 
-[최신 공식 릴리즈: LanLink 1.0.0](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 개편된 설치·서버 연결 기능을 받는다. Windows 사용자는 `LanLink-Setup-1.0.0-windows-x64.exe`를 선택한다. 기존 `v1.0.0`은 개편 전 패키지로 보존한다.
+1. [릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 운영체제에 맞는 패키지를 받는다. Windows는 `LanLink-Setup-1.0.0-windows-x64.exe`로 설치한다.
+2. 앱의 **서버 → 서버 추가**에서 운영자가 알려 준 서버를 저장하거나 `lanlink://` 초대를 연다.
+3. **기기** 탭에서 일회용 코드로 등록한 뒤 **연결**을 누른다. 자체 서명 인증서를 쓰는 서버는 운영자에게 확인한 공개키 지문을 등록한다.
+4. **네트워크** 메뉴에서 네트워크를 만들거나 ID·비밀번호·초대로 가입한다. 승인이 필요한 네트워크는 운영자의 승인을 기다린다.
+5. 표시된 가상 IPv4로 상대 PC에 접속한다. 게임의 LAN 목록 표시와 직접 IP 접속은 게임별로 동작이 다를 수 있다.
 
-릴레이는 특정 클라우드에 종속되지 않는다. Oracle Cloud, 다른 VPS, 자체 서버에서 운영할 수 있다. 배포 파일은 Linux x64용이며 glibc 2.34 이상과 systemd를 기준으로 한다. 같은 패키지를 Oracle Linux 9, Ubuntu 22.04, Debian 12에서 검증한다. 서버 설치와 방화벽 설정은 [설치 안내](release/INSTALL.md)를 참고한다.
+설치 중에는 서버 주소나 인증 정보를 입력하지 않는다. 등록한 서버가 없어도 앱과 서비스는 실행되며, 사용자 데이터 위치는 자동으로 관리한다. Windows Setup은 같은 EXE에서 수정·복구·제거를 제공한다. 일반 재설치와 복구는 설정을 보존하고, 데이터 삭제는 제거 과정에서 별도로 선택한다.
 
-설치를 시작할 때 한국어 또는 영어를 선택할 수 있다. 설치 언어와 별도로 데스크톱 UI에서도 한국어·영어를 전환할 수 있다. 앱을 열면 연결 상태와 네트워크 목록을 바로 표시한다.
+| 구성 | 지원 기준 |
+|---|---|
+| Windows 클라이언트 | Windows 10 이상 x64, Wintun, Win32/DirectX 11 |
+| Linux 클라이언트 | Ubuntu 24.04 x64, systemd, SDL3/OpenGL |
+| macOS 클라이언트 | macOS 14 이상 Apple Silicon, utun |
+| 자체 호스팅 Relay | Linux x64, glibc 2.34 이상, systemd |
 
-## 구성
+Linux·macOS 설치와 제거는 [클라이언트 안내](docs/clients-posix.md)를 따른다. Relay는 Oracle Cloud, 다른 VPS나 자체 서버에서 운영할 수 있으며 같은 Linux 호스트에 클라이언트와 함께 설치할 수 있다.
 
-- `lanlink-relay`: 서버의 패킷 중계와 네트워크 관리
-- `lanlink-service`: Windows Wintun·Linux TUN·macOS utun과 각 OS의 상주 서비스
-- `lanlink-ui`: 네트워크·기기·접속 상태를 관리하는 데스크톱 화면
-- `lanlink-ui-cli`: 명령줄 관리 도구
+## 서버 운영
+
+공식 공용 서버나 별도의 클라우드 계정을 요구하지 않는다. 직접 Relay를 운영하거나 다른 운영자의 서버에 초대받아 연결한다. Linux Relay 패키지의 빠른 설정 도구로 서버 인증서·관리 비밀을 준비하고 일회용 기기 등록 초대를 발급할 수 있다. 관리 비밀과 TLS 개인 키는 서버에 보관한다.
+
+설정과 기기 승인·철회 명령은 [자체 호스팅 안내](docs/self-hosting.md)와 [서버 등록·초대 안내](docs/server-onboarding.md)에 설명한다.
+
+## 기능 안내
+
+- [네트워크 비밀번호](docs/password-joining.md) · [초대](docs/invitations.md) · [기기 계정](docs/user-accounts.md)
+- [관리형 네트워크](docs/managed-networks.md) · [P2P 연결](docs/p2p.md) · [게임 및 LAN 검색](docs/game-compatibility.md)
+- [지원 환경](docs/compatibility-matrix.md) · [보안과 신뢰 경계](docs/security-review.md)
 
 ## 소스 빌드
 
-CMake 3.24 이상, C++20 컴파일러, 저장소 `vcpkg.json`의 baseline과 일치하는 vcpkg가 필요하다.
+C++20 컴파일러와 CMake 3.24 이상, `vcpkg.json`의 baseline에 맞는 vcpkg가 필요하다.
 
 ```sh
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake
 cmake --build build --config Release
 ```
 
-Windows에서는 DirectX 11/Win32 UI와 서비스를 함께 빌드한다. Linux/macOS 데스크톱은 `-DLANLINK_BUILD_DESKTOP=ON`으로 SDL3/OpenGL UI와 native client를 빌드한다. 설치와 지원 환경은 [Linux·macOS 클라이언트 안내](docs/clients-posix.md)를 참고한다. Linux 릴레이 패키지는 `VCPKG_ROOT`를 지정한 뒤 `bash deploy/linux/build-relay.sh`로 만든다. 직접 빌드하는 서버의 라이브러리·glibc 요구 사항은 해당 빌드 환경을 따른다.
-
-## 빌드·배포 확인
-
-빌드는 제품 실행 파일과 설치 패키지를 생성한다. 저장소의 자동 테스트·벤치마크·과거 검증 보고서는 유지관리 방침에 따라 제거했다. CI는 플랫폼별 컴파일, 패키징, 의존성·패키지 무결성 및 체크섬 생성을 수행한다. 설치 백엔드·서비스·통신 코드가 바뀌면 Windows 설치·수정·복구·제거와 실제 단계별 진행률도 확인한다. UI·설명만 바뀐 push는 실행 테스트를 생략하고 빌드·패키징만 진행한다.
+Windows는 서비스와 데스크톱 UI를 함께 빌드한다. Linux·macOS 데스크톱은 `-DLANLINK_BUILD_DESKTOP=ON`으로 활성화한다. 플랫폼별 프리셋과 패키지 생성은 [빌드 안내](docs/building.md)를 참고한다.

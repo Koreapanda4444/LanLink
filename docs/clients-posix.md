@@ -1,8 +1,8 @@
 # Linux 클라이언트
 
-Linux x64 패키지의 지원 기준은 Ubuntu 24.04다. Python 3, systemd, PolicyKit, OpenGL 3.2 및 데스크톱 세션이 필요하다. 다른 배포판은 소스 빌드 후 의존성과 glibc 호환성을 확인한다. 서버용 Relay 패키지와 클라이언트 패키지는 별개다. Linux client와 Relay는 별도 프로그램·설정·상태 경로와 서비스로 같은 호스트에 설치할 수 있다. Relay는 별도의 `lanlink-relay` 계정과 그룹을 사용하며 클라이언트 제어 그룹은 Relay 관리 비밀을 읽을 수 없다.
+Linux x64 패키지의 지원 기준은 Ubuntu 24.04다. Python 3, systemd, PolicyKit, OpenGL 3.2 및 데스크톱 세션이 필요하다. 한국어 표시는 Noto CJK 글꼴을 사용하며 Ubuntu에서는 `fonts-noto-cjk` 패키지를 설치한다. 다른 배포판은 소스 빌드 후 의존성과 glibc 호환성을 확인한다. 서버용 Relay 패키지와 클라이언트 패키지는 별개다. Linux client와 Relay는 별도 프로그램·설정·상태 경로와 서비스로 같은 호스트에 설치할 수 있다. Relay는 별도의 `lanlink-relay` 계정과 그룹을 사용하며 클라이언트 제어 그룹은 Relay 관리 비밀을 읽을 수 없다.
 
-아래 내용은 설치 구조 개편을 적용한 최신 main의 패키지 기준이다. 공개 v1.0.0 프리릴리스는 개편 전 패키지다. 압축을 푼 디렉터리에서 서버 정보 없이 설치한다.
+패키지는 저장소의 최신 공식 릴리즈에서 받는다. 압축을 푼 디렉터리에서 서버 정보 없이 설치한다.
 
 ```sh
 sudo python3 install-client.py --user YOUR_USER
@@ -20,7 +20,7 @@ sudo systemctl status lanlink-client.service
 
 설정은 `/etc/lanlink-client/client.conf`, 서버별 identity·개별 인증 정보는 `/var/lib/lanlink-client`, 로그는 `/var/log/lanlink-client`에 보관한다. 서비스는 제한된 capability와 systemd 보호 옵션을 사용하며 로그인 없이 재시작된다. 종료·권한 회수 시 앱 소유 TUN 주소와 경로를 회수한다. 물리 NIC·DNS·인터넷 기본 경로는 변경하지 않는다.
 
-업그레이드는 새 패키지의 `sudo python3 install-client.py`로 실행한다. 기존 설정·장치 ID·토큰을 보존하며 실패 시 프로그램 파일을 복원한다. `--no-start`는 설치 후 시작을 생략한다. `--root DIR`는 패키지 검증용 staging이며 호스트 서비스나 사용자 그룹을 변경하지 않는다.
+업그레이드는 새 패키지의 `sudo python3 install-client.py`로 실행한다. 기존 설정·장치 ID·개별 인증 정보를 보존하며 실패 시 프로그램 파일과 서비스·바로가기를 복원한다. 기존 systemd 서비스의 자동 시작 설정도 유지한다. 복구가 완전하지 않으면 오류와 남겨 둔 백업 위치를 표시하며, 새 설치가 완료된 뒤 이전 파일 정리에 실패한 경우에는 정상 설치를 취소하지 않는다. `--no-start`는 설치 후 시작을 생략한다. `--root DIR`는 패키지 검증용 staging이며 호스트 서비스나 사용자 그룹을 변경하지 않는다.
 
 ```sh
 sudo python3 /opt/lanlink-client/uninstall-client.py

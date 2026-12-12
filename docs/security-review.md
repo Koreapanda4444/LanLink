@@ -1,6 +1,6 @@
 # 보안 검토와 신뢰 경계
 
-검토일: 2026-11-06. 이 문서는 58번 소스 검토·회귀 시험과 의존성 변경의 범위를 기록한다. 외부 침투 시험이나 모든 취약점이 없다는 인증이 아니다.
+인증·멤버십·전송·로컬 제어와 인증 정보 저장의 신뢰 경계를 설명한다. 외부 침투 시험이나 모든 취약점이 없다는 인증이 아니다.
 
 ## 발견과 수정
 
@@ -10,19 +10,19 @@
 - Relay·클라이언트·Direct가 MsQuic API를 열 때 실제 런타임 버전을 검사해 2.6.3 미만을 거부한다. 패키지 일부 DLL/so만 교체하는 방식 대신 전체 패키지를 교체한다. 구버전 번호 거부와 정확한 최소 버전 허용을 회귀 검사한다.
 - `release/dependencies.json`과 CRLF를 LF로 정규화한 overlay 소스 SHA256을 build-info에 기록한다. 패키지 검증기는 누락·변조된 정책/hash를 거부하며, CI dependency cache 키에 overlay를 포함한다. 기본 vcpkg baseline은 유지한다. SQLite는 해당 baseline의 3.53.4다.
 
-## 위협 모델과 회귀 증거
+## 신뢰 경계와 구현
 
-| 경계/공격자 | 적용된 방어 | 회귀 시험 |
+| 경계/공격자 | 적용된 방어 | 구현 위치 |
 |---|---|---|
-| 비인가 원격 연결·인증 proof 재전송 | nonce·장치 서명·토큰 proof·인증 만료·상태 전이·접속 상한 | auth, relay-e2e, network-client |
-| 승인되지 않은 peer·폐기된 멤버십 | 네트워크/장치/세션/epoch binding, 정책 lease, 추방·재키잉 | direct-quic, network-client, packet-crypto |
-| ciphertext 변조·재전송·다른 네트워크 유입 | AES-256-GCM AAD와 replay window, 검증 후 전달 | packet-crypto, packet-routing, 제품의 암호화 처리 |
-| 위조 Directory·Relay 상태 | scope·revision·만료·공개 키 고정, TLS·nonce·ID·authority·용량 확인 | directory, directory-https, network-client |
-| fanout·느린 reader·요청/트래픽 폭주 | 네트워크 격리·중복 방지·bounded queue·제어 예약·공유 quota | fanout, packet-bridge, transport, network-client |
-| 로컬 비인가 사용자 | Windows pipe ACL/secret store, Unix peer credentials·그룹 소켓, 전용 서비스 계정 | native OS 설치/서비스 및 IPC 시험 |
-| 자격 자료·백업 노출 | 개인 identity/토큰·credential 권한, private backup·checksum, fenced restore | auth, relay-package, native-install |
+| 비인가 원격 연결·인증 proof 재전송 | nonce·장치 서명·토큰 proof·인증 만료·상태 전이·접속 상한 | `src/auth/handshake.cpp`, `src/transport/quic.cpp` |
+| 승인되지 않은 peer·폐기된 멤버십 | 네트워크/장치/세션/epoch binding, 정책 lease, 추방·재키잉 | `src/p2p/peer_authorization.cpp`, `src/auth/packet_crypto.cpp` |
+| ciphertext 변조·재전송·다른 네트워크 유입 | AES-256-GCM AAD와 replay window, 검증 후 전달 | `src/auth/packet_crypto.cpp`, `src/relay/network_service.cpp` |
+| 위조 Directory·Relay 상태 | scope·revision·만료·공개 키 고정, TLS·nonce·ID·authority·용량 확인 | `src/auth/directory.cpp`, `src/transport/directory_fetch.cpp` |
+| fanout·느린 reader·요청/트래픽 폭주 | 네트워크 격리·중복 방지·bounded queue·제어 예약·공유 quota | `src/relay/forwarding_quota.cpp`, `src/transport/resource_limits.cpp` |
+| 로컬 비인가 사용자 | Windows pipe ACL/secret store, Unix peer credentials·그룹 소켓, 전용 서비스 계정 | `src/transport/local_pipe.cpp`, `src/transport/posix_control.cpp` |
+| 자격 자료·백업 노출 | 개인 identity/토큰·credential 권한, private backup·checksum, fenced restore | `src/auth/secret_store.cpp`, `src/client/profile_store.cpp`, `packaging/` |
 
-OS 관리자·`lanlink` 관리 그룹과 중앙의 멤버십/정책 관리자는 신뢰 경계 안에 있다. 그룹 권한이나 중앙 토큰을 불필요한 사용자에게 배포하지 않는다. TLS는 장치·네트워크 인증을 대체하지 않으며 Direct·Relay 모두 기존 종단 간 패킷 암호화를 유지한다. Directory signing identity는 공개 Directory 서버에 보관하지 않는다.
+OS 관리자·`lanlink` 관리 그룹과 중앙의 멤버십/정책 관리자는 신뢰 경계 안에 있다. 그룹 권한이나 중앙 토큰을 불필요한 사용자에게 배포하지 않는다. TLS는 기기·네트워크 인증을 대체하지 않으며 Direct·Relay 모두 기존 종단 간 패킷 암호화를 유지한다. Directory signing identity는 공개 Directory 서버에 보관하지 않는다.
 
 공개 상태에는 연결 수·용량·제한 계수 등 aggregate만 포함한다. 사용자 payload·네트워크 개인 키·토큰·비밀번호를 metric으로 출력하지 않는다. 물리 NAT·공인 인프라·외부 보안 감사·Developer ID/Apple 공증·모든 전이 의존성의 독립 reachability 감사는 아직 완료 증거가 없다.
 

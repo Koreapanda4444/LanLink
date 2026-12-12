@@ -7,7 +7,7 @@
 | Teeworlds 0.7.5 (`teeworlds075`) | 공식 소스와 실제 전용 서버 | Linux에서 쿠키 교환 후 서버 정보 질의, 버전·이름·응답 토큰 검증 | GUI 플레이, 실제 두 PC의 LAN 목록 표시, Windows 게임 실행 |
 
 
-근거 소스는 [Teeworlds 0.7.5의 고정 커밋](https://github.com/teeworlds/teeworlds/tree/4fc25a17fef3e6c2bf4d52b0421e0d69ecaa1e79)이다. `src/engine/client/serverbrowser.cpp`의 LAN 포트 범위, `src/engine/shared/network.cpp`의 쿠키 교환, `src/mastersrv/mastersrv.h`의 질의/응답 식별자를 확인했다. CI는 이 커밋과 여기에 고정된 maps 서브모듈로 실제 서버를 빌드한다. 게임 소스·실행 파일·맵은 LanLink 저장소나 배포물에 복사하지 않는다.
+근거 소스는 [Teeworlds 0.7.5의 고정 커밋](https://github.com/teeworlds/teeworlds/tree/4fc25a17fef3e6c2bf4d52b0421e0d69ecaa1e79)이다. `src/engine/client/serverbrowser.cpp`의 LAN 포트 범위, `src/engine/shared/network.cpp`의 쿠키 교환, `src/mastersrv/mastersrv.h`의 질의/응답 식별자를 확인했다. 해당 확인에는 이 커밋과 고정된 maps 서브모듈의 실제 전용 서버를 사용했다. 현재 패키징 CI가 이 게임 서버를 빌드하거나 플레이를 검증하는 것은 아니다. 게임 소스·실행 파일·맵은 LanLink 저장소나 배포물에 복사하지 않는다.
 
 새 프로파일은 확인한 버전·호스트/게스트 OS·질의와 실제 플레이의 성공/실패를 구분해서 추가한다. 확인되지 않은 게임을 지원 목록에 넣지 않는다.
 
