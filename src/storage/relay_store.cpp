@@ -1,4 +1,5 @@
 #include "lanlink/storage/relay_store.hpp"
+#include "sqlite.hpp"
 
 #include <sqlite3.h>
 
@@ -16,199 +17,15 @@
 
 namespace lanlink::storage {
 namespace {
+using sqlite_detail::Statement;
+using sqlite_detail::Transaction;
+using sqlite_detail::execute;
+using sqlite_detail::throw_sqlite;
+using sqlite_detail::query_integer;
+using sqlite_detail::query_text;
 
 constexpr std::size_t max_network_name_size = 128;
 constexpr int busy_timeout_ms = 5'000;
-
-[[noreturn]] void throw_sqlite(sqlite3* database,
-                               const std::string_view operation,
-                               const int status) {
-    const char* detail = database == nullptr ? nullptr : sqlite3_errmsg(database);
-    std::string message(operation);
-    message += " failed (" + std::to_string(status) + ")";
-
-    if (detail != nullptr) {
-        message += ": ";
-        message += detail;
-    }
-
-    throw std::runtime_error(message);
-}
-
-void execute(sqlite3* database, const char* sql) {
-    char* detail = nullptr;
-    const int status = sqlite3_exec(database, sql, nullptr, nullptr, &detail);
-
-    if (status == SQLITE_OK) {
-        return;
-    }
-
-    std::string message = "SQLite statement failed (" + std::to_string(status) + ")";
-
-    if (detail != nullptr) {
-        message += ": ";
-        message += detail;
-        sqlite3_free(detail);
-    }
-
-    throw std::runtime_error(message);
-}
-
-class Statement {
-public:
-    Statement(sqlite3* database, const char* sql) : database_(database) {
-        const int status = sqlite3_prepare_v2(database_, sql, -1, &statement_, nullptr);
-
-        if (status != SQLITE_OK) {
-            throw_sqlite(database_, "preparing SQLite statement", status);
-        }
-    }
-
-    ~Statement() {
-        sqlite3_finalize(statement_);
-    }
-
-    Statement(const Statement&) = delete;
-    Statement& operator=(const Statement&) = delete;
-
-    void bind_blob(const int index, const void* data, const std::size_t size) {
-        if (size > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-            throw std::invalid_argument("SQLite blob is too large");
-        }
-
-        const int status = sqlite3_bind_blob(statement_,
-                                             index,
-                                             data,
-                                             static_cast<int>(size),
-                                             SQLITE_TRANSIENT);
-
-        if (status != SQLITE_OK) {
-            throw_sqlite(database_, "binding SQLite blob", status);
-        }
-    }
-
-    void bind_text(const int index, const std::string_view value) {
-        if (value.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-            throw std::invalid_argument("SQLite text is too large");
-        }
-
-        const int status = sqlite3_bind_text(statement_,
-                                             index,
-                                             value.data(),
-                                             static_cast<int>(value.size()),
-                                             SQLITE_TRANSIENT);
-
-        if (status != SQLITE_OK) {
-            throw_sqlite(database_, "binding SQLite text", status);
-        }
-    }
-
-    void bind_integer(const int index, const std::int64_t value) {
-        const int status = sqlite3_bind_int64(statement_, index, value);
-
-        if (status != SQLITE_OK) {
-            throw_sqlite(database_, "binding SQLite integer", status);
-        }
-    }
-
-    [[nodiscard]] bool step_row() {
-        const int status = sqlite3_step(statement_);
-
-        if (status == SQLITE_ROW) {
-            return true;
-        }
-        if (status == SQLITE_DONE) {
-            return false;
-        }
-
-        throw_sqlite(database_, "reading SQLite row", status);
-    }
-
-    void step_done() {
-        const int status = sqlite3_step(statement_);
-
-        if (status != SQLITE_DONE) {
-            throw_sqlite(database_, "executing SQLite statement", status);
-        }
-    }
-
-    template <std::size_t Size>
-    [[nodiscard]] std::array<std::byte, Size> column_blob(const int column) const {
-        if (sqlite3_column_type(statement_, column) != SQLITE_BLOB ||
-            sqlite3_column_bytes(statement_, column) != static_cast<int>(Size)) {
-            throw std::runtime_error("SQLite row contains an invalid identifier");
-        }
-
-        const auto* data = static_cast<const std::byte*>(sqlite3_column_blob(statement_, column));
-
-        if (data == nullptr) {
-            throw std::runtime_error("SQLite row contains a null identifier");
-        }
-
-        std::array<std::byte, Size> result{};
-        std::copy_n(data, Size, result.begin());
-        return result;
-    }
-
-    [[nodiscard]] std::vector<std::byte> column_bytes(const int column) const {
-        const auto size=sqlite3_column_bytes(statement_,column);
-        const auto* data=static_cast<const std::byte*>(sqlite3_column_blob(statement_,column));
-        if (!data || size<=0 || size>32768) throw std::runtime_error("invalid policy document");
-        return {data,data+size};
-    }
-
-    [[nodiscard]] std::string column_text(const int column) const {
-        if (sqlite3_column_type(statement_, column) != SQLITE_TEXT) {
-            throw std::runtime_error("SQLite row contains invalid text");
-        }
-
-        const auto* data = sqlite3_column_text(statement_, column);
-        const int size = sqlite3_column_bytes(statement_, column);
-
-        if (data == nullptr || size < 0) {
-            throw std::runtime_error("SQLite row contains null text");
-        }
-
-        return {reinterpret_cast<const char*>(data), static_cast<std::size_t>(size)};
-    }
-
-    [[nodiscard]] std::int64_t column_integer(const int column) const {
-        if (sqlite3_column_type(statement_, column) != SQLITE_INTEGER) {
-            throw std::runtime_error("SQLite row contains an invalid integer");
-        }
-
-        return sqlite3_column_int64(statement_, column);
-    }
-
-private:
-    sqlite3* database_ = nullptr;
-    sqlite3_stmt* statement_ = nullptr;
-};
-
-class Transaction {
-public:
-    Transaction(sqlite3* database, const bool write) : database_(database) {
-        execute(database_, write ? "BEGIN IMMEDIATE;" : "BEGIN;");
-    }
-
-    ~Transaction() {
-        if (active_) {
-            sqlite3_exec(database_, "ROLLBACK;", nullptr, nullptr, nullptr);
-        }
-    }
-
-    Transaction(const Transaction&) = delete;
-    Transaction& operator=(const Transaction&) = delete;
-
-    void commit() {
-        execute(database_, "COMMIT;");
-        active_ = false;
-    }
-
-private:
-    sqlite3* database_ = nullptr;
-    bool active_ = true;
-};
 
 template <std::size_t Size>
 bool is_zero(const std::array<std::byte, Size>& value) noexcept {
@@ -253,38 +70,6 @@ void require_network_name(const std::string_view name) {
 std::string path_utf8(const std::filesystem::path& path) {
     const auto encoded = path.u8string();
     return {reinterpret_cast<const char*>(encoded.data()), encoded.size()};
-}
-
-std::int64_t query_integer(sqlite3* database, const char* sql) {
-    Statement statement(database, sql);
-
-    if (!statement.step_row()) {
-        throw std::runtime_error("SQLite query returned no rows");
-    }
-
-    const auto result = statement.column_integer(0);
-
-    if (statement.step_row()) {
-        throw std::runtime_error("SQLite query returned multiple rows");
-    }
-
-    return result;
-}
-
-std::string query_text(sqlite3* database, const char* sql) {
-    Statement statement(database, sql);
-
-    if (!statement.step_row()) {
-        throw std::runtime_error("SQLite query returned no rows");
-    }
-
-    auto result = statement.column_text(0);
-
-    if (statement.step_row()) {
-        throw std::runtime_error("SQLite query returned multiple rows");
-    }
-
-    return result;
 }
 
 DeviceRecord read_device(const Statement& statement) {
@@ -368,91 +153,54 @@ JoinRequestRecord read_join_request(const Statement& statement) {
     return result;
 }
 
-std::vector<DeviceRecord> list_devices(sqlite3* database) {
-    Statement statement(database,
-                        "SELECT device_id, first_seen_at_ms, last_seen_at_ms "
-                        "FROM devices ORDER BY device_id;");
-    std::vector<DeviceRecord> result;
-
-    while (statement.step_row()) {
-        result.push_back(read_device(statement));
-    }
-
+template <typename Record>
+std::vector<Record> query_records(sqlite3* database,const char* sql,Record (*read)(const Statement&)) {
+    Statement statement(database,sql);
+    std::vector<Record> result;
+    while(statement.step_row())result.push_back(read(statement));
     return result;
+}
+
+std::vector<DeviceRecord> list_devices(sqlite3* database) {
+    return query_records(database,
+        "SELECT device_id, first_seen_at_ms, last_seen_at_ms "
+                        "FROM devices ORDER BY device_id;", read_device);
 }
 
 std::vector<NetworkRecord> list_networks(sqlite3* database) {
-    Statement statement(database,
-                        "SELECT network_id, name, owner_device_id, created_at_ms "
-                        "FROM networks ORDER BY network_id;");
-    std::vector<NetworkRecord> result;
-
-    while (statement.step_row()) {
-        result.push_back(read_network(statement));
-    }
-
-    return result;
+    return query_records(database,
+        "SELECT network_id, name, owner_device_id, created_at_ms "
+                        "FROM networks ORDER BY network_id;", read_network);
 }
 
 std::vector<MembershipRecord> list_memberships(sqlite3* database) {
-    Statement statement(database,
-                        "SELECT network_id, device_id, role, joined_at_ms "
-                        "FROM memberships ORDER BY network_id, role DESC, device_id;");
-    std::vector<MembershipRecord> result;
-
-    while (statement.step_row()) {
-        result.push_back(read_membership(statement));
-    }
-
-    return result;
+    return query_records(database,
+        "SELECT network_id, device_id, role, joined_at_ms "
+                        "FROM memberships ORDER BY network_id, role DESC, device_id;", read_membership);
 }
 
 std::vector<NetworkSubnetRecord> list_subnets(sqlite3* database) {
-    Statement statement(database,
-                        "SELECT network_id, subnet_address FROM network_subnets "
-                        "ORDER BY network_id;");
-    std::vector<NetworkSubnetRecord> result;
-    while (statement.step_row()) {
-        result.push_back(read_subnet(statement));
-    }
-    return result;
+    return query_records(database,
+        "SELECT network_id, subnet_address FROM network_subnets "
+                        "ORDER BY network_id;", read_subnet);
 }
 
 std::vector<VirtualIpv4LeaseRecord> list_leases(sqlite3* database) {
-    Statement statement(database,
-                        "SELECT network_id, device_id, ipv4_address "
-                        "FROM virtual_ipv4_leases ORDER BY network_id, ipv4_address;");
-    std::vector<VirtualIpv4LeaseRecord> result;
-    while (statement.step_row()) {
-        result.push_back(read_lease(statement));
-    }
-    return result;
+    return query_records(database,
+        "SELECT network_id, device_id, ipv4_address "
+                        "FROM virtual_ipv4_leases ORDER BY network_id, ipv4_address;", read_lease);
 }
 
 std::vector<InvitationRecord> list_invitations(sqlite3* database) {
-    Statement statement(database,
-                        "SELECT network_id, device_id, invited_at_ms "
-                        "FROM network_invitations ORDER BY network_id, device_id;");
-    std::vector<InvitationRecord> result;
-
-    while (statement.step_row()) {
-        result.push_back(read_invitation(statement));
-    }
-
-    return result;
+    return query_records(database,
+        "SELECT network_id, device_id, invited_at_ms "
+                        "FROM network_invitations ORDER BY network_id, device_id;", read_invitation);
 }
 
 std::vector<JoinRequestRecord> list_join_requests(sqlite3* database) {
-    Statement statement(database,
-                        "SELECT network_id, device_id, requested_at_ms "
-                        "FROM network_join_requests ORDER BY network_id, device_id;");
-    std::vector<JoinRequestRecord> result;
-
-    while (statement.step_row()) {
-        result.push_back(read_join_request(statement));
-    }
-
-    return result;
+    return query_records(database,
+        "SELECT network_id, device_id, requested_at_ms "
+                        "FROM network_join_requests ORDER BY network_id, device_id;", read_join_request);
 }
 
 }

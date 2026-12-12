@@ -134,6 +134,7 @@ lanlink_enable_warnings(lanlink_auth)
 add_library(lanlink_storage STATIC
     src/client/profile_store.cpp
     src/storage/relay_store.cpp
+    src/storage/sqlite.cpp
 )
 
 target_include_directories(lanlink_storage
