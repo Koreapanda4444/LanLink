@@ -217,7 +217,9 @@ add_library(lanlink_transport STATIC
     src/transport/directory_fetch.cpp
     src/p2p/direct_quic.cpp
     src/transport/device_registration.cpp
-    src/transport/quic.cpp
+    src/transport/quic_common.cpp
+    src/transport/quic_server.cpp
+    src/transport/quic_client.cpp
     src/transport/reconnect.cpp
     src/transport/resource_limits.cpp
     src/transport/tls.cpp
