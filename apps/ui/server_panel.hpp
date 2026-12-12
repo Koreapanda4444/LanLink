@@ -19,6 +19,7 @@ public:
         invitation_=std::move(uri);target_=parsed;review_=true;trust_=false;switch_=false;error_.clear();
     }
     void open_manager() { manager_=true; }
+    void open_recovery() { recovery_=true; recovery_confirm_=false; }
     void add_server() {
         await_saved_=false;
         editing_.clear();name_.fill(0);host_.fill(0);pin_.fill(0);credential_.fill(0);code_.fill(0);
@@ -32,11 +33,36 @@ public:
     void paste_invitation() { paste_=true; }
     void draw(NetworkModel& model,const NetworkSnapshot& state,core::UiLanguage language) {
         const auto t=[&](const char* en,const char* ko){return language==core::UiLanguage::korean?ko:en;};
-        const auto send=[&](protocol::ServerRequest r){model.submit(protocol::LocalCommand::server_profiles,protocol::encode_server_request(r));};
+        const auto send=[&](protocol::ServerRequest r){if(state.servers && !r.expected_epoch)r.expected_epoch=state.servers->connection_epoch;model.submit(protocol::LocalCommand::server_profiles,protocol::encode_server_request(r));};
         const auto safely=[&](auto fn){try{fn();error_.clear();}catch(const std::exception& e){error_=e.what();}};
         const auto manager_title=std::string(t("Servers","서버"))+"###server-manager";
         const auto settings_title=std::string(t("Server settings","서버 설정"))+"###server-settings";
         const auto invitation_title=std::string(t("Invitation","초대"))+"###server-invitation";
+        const bool unavailable=state.servers && !state.servers->store_error.empty();
+        if(unavailable && last_store_error_!=state.servers->store_error){last_store_error_=state.servers->store_error;open_recovery();}
+        if(!unavailable)last_store_error_.clear();
+        const auto recovery_title=std::string(t("Profile recovery","프로필 복구"))+"###profile-recovery";
+        if(recovery_){ImGui::OpenPopup(recovery_title.c_str());recovery_=false;}
+        design::prepare_popup();
+        bool recovery_visible=true;
+        if(ImGui::BeginPopupModal(recovery_title.c_str(),&recovery_visible,ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+            ImGui::TextWrapped("%s",t("The local service remains available. Profile recovery is separate from program Repair.","서비스의 로컬 제어는 계속 사용할 수 있습니다. 프로필 복구는 프로그램 파일 복구와 별개입니다."));
+            if(unavailable)ImGui::TextWrapped("%s",state.servers->store_error.c_str());
+            ImGui::TextWrapped("%s",t("Recovery preserves the original index as servers.state.saved-* and keeps device keys and credentials. Reset replaces only the saved server list, selection and startup-connection option. It does not delete networks or ownership on a server.","복구 시 원본 인덱스는 servers.state.saved-*로 보관하고 기기 키와 인증 파일은 유지합니다. 초기화는 저장된 서버 목록·선택 상태·시작 시 연결 옵션만 바꾸며, 서버의 네트워크나 소유권은 삭제하지 않습니다."));
+            ImGui::BeginDisabled(state.busy || !state.servers);
+            if(ImGui::Button(t("Reload profiles","다시 읽기")))safely([&]{protocol::ServerRequest r;r.action=protocol::ServerAction::reload_store;send(r);});
+            ImGui::Checkbox(t("I confirm replacing the profile index","프로필 인덱스 교체를 확인했습니다"),&recovery_confirm_);
+            ImGui::BeginDisabled(!recovery_confirm_ || !state.servers || (unavailable && !state.servers->can_restore_backup));
+            if(ImGui::Button(t("Restore last good backup","마지막 정상 백업 복원")))safely([&]{protocol::ServerRequest r;r.action=protocol::ServerAction::restore_store;r.confirm_change=true;send(r);recovery_confirm_=false;});
+            ImGui::EndDisabled();
+            ImGui::BeginDisabled(!recovery_confirm_);
+            if(ImGui::Button(t("Reset profile list","프로필 목록 초기화")))safely([&]{protocol::ServerRequest r;r.action=protocol::ServerAction::reset_store;r.confirm_change=true;send(r);recovery_confirm_=false;});
+            ImGui::EndDisabled();ImGui::EndDisabled();
+            if(!state.server_error.empty())ImGui::TextWrapped("%s",state.server_error.c_str());
+            if(!error_.empty())ImGui::TextWrapped("%s",error_.c_str());
+            if(ImGui::Button(t("Close","닫기")))ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
         if(state.servers) {
             const auto& s=*state.servers;
             if(await_saved_ && state.server_operation_generation>saved_generation_) {
@@ -64,6 +90,8 @@ public:
                 if(!state.servers || state.servers->profiles.empty())ImGui::TextDisabled("%s",t("No saved servers","저장된 서버 없음"));
             }
             ImGui::EndChild();
+            if(unavailable && ImGui::Button(t("Profile recovery","프로필 복구"))){open_recovery();ImGui::CloseCurrentPopup();}
+            ImGui::BeginDisabled(unavailable);
             if(ImGui::Button(t("Add server","서버 추가"))){add_server();ImGui::CloseCurrentPopup();}
             ImGui::SameLine();ImGui::BeginDisabled(editing_.empty());
             if(ImGui::Button(t("Edit / register","수정 · 기기 등록"))){edit_=true;ImGui::CloseCurrentPopup();}
@@ -73,6 +101,7 @@ public:
             if(ImGui::Button(t("Connect","연결")))safely([&]{protocol::ServerRequest r;r.action=protocol::ServerAction::connect;r.profile.id=editing_;send(r);ImGui::CloseCurrentPopup();});
             ImGui::EndDisabled();
             if(ImGui::Button(t("Use invitation","초대 사용"))){paste_=true;ImGui::CloseCurrentPopup();}
+            ImGui::EndDisabled();
             ImGui::SameLine();if(ImGui::Button(t("Close","닫기")))ImGui::CloseCurrentPopup();
             if(!state.server_error.empty())ImGui::TextWrapped("%s",core::localized_text(language,state.server_error).data());
             if(!error_.empty())ImGui::TextWrapped("%s",error_.c_str());
@@ -195,6 +224,8 @@ public:
 private:
     template<std::size_t N>static void copy(std::array<char,N>& b,const std::string& s){b.fill(0);std::copy_n(s.data(),std::min(s.size(),N-1),b.data());}
     std::string editing_,invitation_,error_;
+    std::string last_store_error_;
+    bool recovery_=false,recovery_confirm_=false;
     protocol::ServerInvitation target_;
     std::array<char,129> name_{},label_{};
     std::array<char,254> host_{};

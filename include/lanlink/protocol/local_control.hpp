@@ -49,6 +49,7 @@ enum class ClientConfigurationState : std::uint8_t {
     configured = 0,
     unconfigured = 1,
     invalid_credentials = 2,
+    profile_error = 3,
 };
 
 struct LocalDiagnostics {

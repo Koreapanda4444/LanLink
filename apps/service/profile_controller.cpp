@@ -9,45 +9,67 @@ std::filesystem::path directory(const core::RuntimeConfig& c){return c.device_id
 bool mutates(protocol::LocalCommand c){using C=protocol::LocalCommand;return c==C::create || c==C::join || c==C::leave || c==C::invite || c==C::approve || c==C::kick || c==C::network_management || c==C::user_access || c==C::routing_options;}
 }
 ProfileController::ProfileController(core::RuntimeConfig c,const ServiceHooks& hooks):base_(std::move(c)),hooks_(hooks),profiles_(directory(base_)) {
-    managed_=std::filesystem::exists(directory(base_)/"servers.state");
+    std::error_code error;
+    managed_=!profiles_.available() || std::filesystem::exists(directory(base_)/"servers.state",error) || static_cast<bool>(error);
+    if(profiles_.available() && profiles_.auto_connect())active_id_=profiles_.state().selected_id;
     const auto nonce=auth::random_nonce();std::uint64_t epoch=0;for(unsigned i=0;i<8;++i)epoch=(epoch<<8)|std::to_integer<unsigned>(nonce[i]);epoch_=(epoch & 0x7fffffffffffffffULL)+1;
     pipe_=std::make_unique<transport::LocalPipeServer>([this](const auto& q){return dispatch(q);});
 }
 ProfileController::~ProfileController(){if(pipe_)pipe_->stop();}
 std::optional<core::RuntimeConfig> ProfileController::configuration()const {
-    std::lock_guard lock(profiles_mutex_);const auto s=profiles_.state();
-    if(s.selected_id.empty()) {if(managed_ || (base_.relay_host.empty() && base_.bootstrap_mode=="manual"))return std::nullopt;return base_;}
-    const auto p=profiles_.get(s.selected_id);auto c=base_;
+    std::lock_guard lock(profiles_mutex_);
+    if(!profiles_.available())return std::nullopt;
+    if(active_id_.empty()) {if(managed_ || (base_.relay_host.empty() && base_.bootstrap_mode=="manual"))return std::nullopt;return base_;}
+    const auto p=profiles_.get(active_id_);auto c=base_;
     c.bootstrap_mode="manual";c.relay_host=p.profile.host;c.relay_port=p.profile.port;c.server_public_key_pin=p.profile.public_key_pin;
-    c.device_identity_file=profiles_.identity_path(s.selected_id);c.auth_token_file=profiles_.credential_path(s.selected_id);return c;
+    c.device_identity_file=profiles_.identity_path(active_id_);c.auth_token_file=profiles_.credential_path(active_id_);return c;
 }
+std::string ProfileController::profile_error()const {std::lock_guard lock(profiles_mutex_);return profiles_.available()?std::string{}:profiles_.state().store_error;}
 void ProfileController::update_base(core::RuntimeConfig c){std::lock_guard lock(profiles_mutex_);base_=std::move(c);++epoch_;}
 void ProfileController::activate(Handler handler,std::uint64_t epoch){std::lock_guard lock(handler_mutex_);handler_=std::move(handler);handler_epoch_=epoch;idle_error_.clear();}
 void ProfileController::idle(protocol::ClientConfigurationState state,std::string error){std::lock_guard lock(handler_mutex_);handler_={};handler_epoch_=0;idle_state_=state;idle_error_=std::move(error);}
 protocol::ServerState ProfileController::server_request(const protocol::ServerRequest& q) {
     std::lock_guard lock(profiles_mutex_);const auto before=profiles_.state().connection_epoch;const auto was_managed=managed_;
+    const bool was_available=profiles_.available();bool recovered=false;
     const auto synchronize_epoch = [&] {
-        if(before!=profiles_.state().connection_epoch || (was_managed!=managed_ && !base_.relay_host.empty()))++epoch_;
+        if(recovered || was_available!=profiles_.available() || before!=profiles_.state().connection_epoch || (was_managed!=managed_ && !base_.relay_host.empty()))++epoch_;
     };
     using A=protocol::ServerAction;
     try {
     switch(q.action) {
     case A::list:break;
     case A::save:result_id_=profiles_.save(q.profile,q.credential);managed_=true;notice_.clear();break;
-    case A::remove:profiles_.erase(q.profile.id);if(result_id_==q.profile.id)result_id_.clear();if(pending_join_ && pending_join_->profile_id==q.profile.id)pending_join_.reset();managed_=true;notice_.clear();break;
-    case A::connect:profiles_.select(q.profile.id);pending_join_.reset();managed_=true;notice_.clear();break;
-    case A::disconnect:profiles_.select("");pending_join_.reset();managed_=true;notice_.clear();break;
+    case A::remove:profiles_.erase(q.profile.id);if(active_id_==q.profile.id)active_id_.clear();if(result_id_==q.profile.id)result_id_.clear();if(pending_join_ && pending_join_->profile_id==q.profile.id)pending_join_.reset();managed_=true;notice_.clear();break;
+    case A::connect:profiles_.select(q.profile.id);active_id_=q.profile.id;pending_join_.reset();managed_=true;notice_.clear();break;
+    case A::disconnect:profiles_.select("");active_id_.clear();pending_join_.reset();managed_=true;notice_.clear();break;
+    case A::reload_store:
+    case A::restore_store:
+    case A::reset_store: {
+        if(q.expected_epoch!=epoch_)throw std::runtime_error("Server selection changed. Review recovery again.");
+        if(q.action!=A::reload_store && !q.confirm_change)throw std::runtime_error("Confirm profile recovery before changing the profile index");
+        if(q.action==A::reload_store)profiles_.reload();
+        else if(q.action==A::restore_store)profiles_.restore_backup();
+        else profiles_.reset();
+        active_id_=profiles_.auto_connect()?profiles_.state().selected_id:std::string{};
+        pending_join_.reset();result_id_.clear();managed_=true;recovered=true;
+        notice_="Profile index recovered. Original files and device keys were preserved.";
+        break;
+    }
+    case A::set_auto_connect:
+        profiles_.set_auto_connect(q.auto_connect);
+        notice_=q.auto_connect?"Selected server will connect when the service starts":"Server connection on service startup is disabled";
+        break;
     case A::enroll:enroll_locked(q.profile.id,q.registration_code,q.device_label);managed_=true;break;
     case A::accept_invitation: {
         if(q.expected_epoch!=epoch_)throw std::runtime_error("Server selection changed. Review the invitation again.");
-        auto invitation=protocol::parse_server_invitation(q.invitation_uri);auto state=profiles_.state();std::string id;
+        auto invitation=protocol::parse_server_invitation(q.invitation_uri);auto state=profiles_.state();state.selected_id=active_id_;std::string id;
         for(const auto& p:state.profiles)if(p.host==invitation.server.host && p.port==invitation.server.port && p.public_key_pin==invitation.server.public_key_pin){id=p.id;break;}
         if(!state.selected_id.empty() && state.selected_id!=id && !q.approve_server_switch)throw std::runtime_error("Confirm the server switch before connecting");
         if(id.empty() && !invitation.server.public_key_pin.empty() && !q.trust_invitation_pin)throw std::runtime_error("Confirm the server public key fingerprint before connecting");
         pending_join_.reset();
         if(id.empty()){id=profiles_.save(invitation.server);managed_=true;}
         if(!profiles_.get(id).profile.has_credential && !invitation.registration_code.empty())enroll_locked(id,invitation.registration_code,q.device_label.empty()?"Invited device":q.device_label);
-        profiles_.select(id);managed_=true;result_id_=id;
+        profiles_.select(id);active_id_=id;managed_=true;result_id_=id;
         pending_join_.reset();
         if(std::any_of(invitation.network_id.begin(),invitation.network_id.end(),[](auto b){return b!=std::byte{0};}))pending_join_=PendingJoin{id,std::move(invitation)};
         notice_=profiles_.get(id).profile.has_credential?"Connecting to the invited server":"Device registration required";
@@ -59,7 +81,7 @@ protocol::ServerState ProfileController::server_request(const protocol::ServerRe
         throw;
     }
     synchronize_epoch();
-    auto s=profiles_.state();s.connection_epoch=epoch_.load();s.result_profile_id=result_id_;s.notice=notice_;return s;
+    auto s=profiles_.state();s.connection_epoch=epoch_.load();s.selected_id=profiles_.available()?active_id_:std::string{};s.result_profile_id=result_id_;s.notice=notice_;return s;
 }
 void ProfileController::enroll_locked(std::string_view id,std::string_view code,std::string_view label) {
     const auto p=profiles_.get(id);transport::QuicClientOptions options;options.relay_host=p.profile.host;options.port=p.profile.port;options.server_public_key_pin=p.profile.public_key_pin;options.handshake_timeout=std::chrono::seconds(3);options.authentication_timeout=std::chrono::seconds(3);
@@ -72,7 +94,7 @@ void ProfileController::join_pending(transport::QuicRelayClient& client) {
     if(!client.authenticated())return;
     std::lock_guard lock(profiles_mutex_);
     if(!pending_join_)return;
-    const auto selected=profiles_.state().selected_id;
+    const auto selected=active_id_;
     if(selected!=pending_join_->profile_id){pending_join_.reset();return;}
     const auto p=profiles_.get(selected).profile;const auto& target=pending_join_->invitation.server;
     if(p.host!=target.host || p.port!=target.port || p.public_key_pin!=target.public_key_pin){pending_join_.reset();return;}

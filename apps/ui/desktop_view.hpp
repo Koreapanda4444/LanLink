@@ -245,6 +245,7 @@ public:
             state.diagnostics->configuration == protocol::ClientConfigurationState::unconfigured;
         const bool connection_error = state.diagnostics &&
             (state.diagnostics->configuration == protocol::ClientConfigurationState::invalid_credentials ||
+             state.diagnostics->configuration == protocol::ClientConfigurationState::profile_error ||
              !state.diagnostics->last_error.empty());
         if(ImGui::BeginMenuBar()) {
             if(ImGui::BeginMenu(tr("Network"))) {
@@ -335,7 +336,10 @@ public:
             }
         }
         if (ImGui::BeginChild("workspace", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_Borders)) {
-            if (selected == state.networks.end()) {
+            if(state.servers && !state.servers->store_error.empty()) {
+                ImGui::TextWrapped("%s",tr("Server profiles could not be read. The service is running; recover the profile index before connecting."));
+                if(design::button(tr("Profile recovery")))servers_.open_recovery();
+            } else if (selected == state.networks.end()) {
                 ImGui::TextDisabled("%s",!state.service_online?tr("Service unavailable"):!connected?tr("No server connected"):tr("No networks yet"));
                 if(state.service_online && !connected) {
                     if(design::button(tr("Add server"),ImVec2(0,32),true))servers_.add_server();
@@ -536,6 +540,15 @@ public:
                 ImGui::CloseCurrentPopup(); settings_open_ = true;
             }
             if(design::button(tr("Diagnostics"))){diagnostics_open_=true;ImGui::CloseCurrentPopup();}
+            if(state.servers && state.servers->store_error.empty()) {
+                bool automatic=state.servers->auto_connect;
+                ImGui::BeginDisabled(state.busy);
+                if(ImGui::Checkbox(tr("Connect the selected server when the service starts"),&automatic))attempt([&]{
+                    protocol::ServerRequest r;r.action=protocol::ServerAction::set_auto_connect;r.auto_connect=automatic;
+                    networks_.submit(protocol::LocalCommand::server_profiles,protocol::encode_server_request(r));
+                });
+                ImGui::EndDisabled();
+            }
             ImGui::SeparatorText(tr("This device"));
             const auto device = hex_id(state.activity.device_id);
             const bool has_identity = std::any_of(state.activity.device_id.begin(), state.activity.device_id.end(),

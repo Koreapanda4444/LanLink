@@ -39,6 +39,7 @@ public:
         std::copy(value.begin(), value.end(), result.begin()); return result;
     }
     void finish() const { if (!data_.empty()) throw std::invalid_argument("trailing protocol payload"); }
+    [[nodiscard]] std::size_t remaining() const noexcept { return data_.size(); }
 private:
     std::span<const std::byte> data_;
 };

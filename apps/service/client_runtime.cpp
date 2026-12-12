@@ -327,7 +327,11 @@ void run_client(const std::optional<std::filesystem::path>& config_path,const Se
             catch(const std::exception&){logger.warning("Ignored invalid client configuration update");}
         }
         const auto epoch=controller.epoch();auto selected=controller.configuration();
-        if(!selected){controller.idle(lanlink::protocol::ClientConfigurationState::unconfigured);std::this_thread::sleep_for(std::chrono::milliseconds(100));continue;}
+        if(!selected){
+            const auto error=controller.profile_error();
+            controller.idle(error.empty()?lanlink::protocol::ClientConfigurationState::unconfigured:lanlink::protocol::ClientConfigurationState::profile_error,error);
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));continue;
+        }
         const auto credential_stamp=stamp(selected->auth_token_file);
         try {static_cast<void>(lanlink::auth::AuthToken::load(selected->auth_token_file));}
         catch(const std::exception&) {

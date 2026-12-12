@@ -19,6 +19,7 @@ public:
     void update_base(core::RuntimeConfig config);
     void activate(Handler handler,std::uint64_t epoch);
     void idle(protocol::ClientConfigurationState state,std::string error = {});
+    std::string profile_error() const;
 private:
     protocol::LocalMessage dispatch(const protocol::LocalMessage& request);
     protocol::ServerState server_request(const protocol::ServerRequest& request);
@@ -29,7 +30,7 @@ private:
     bool managed_=false;
     struct PendingJoin { std::string profile_id; protocol::ServerInvitation invitation; unsigned attempts=0; std::chrono::steady_clock::time_point retry_at{}; };
     std::optional<PendingJoin> pending_join_;
-    std::string notice_,result_id_;
+    std::string notice_,result_id_,active_id_;
     void enroll_locked(std::string_view id,std::string_view code,std::string_view label);
     std::atomic<std::uint64_t> epoch_{1};
     Handler handler_;

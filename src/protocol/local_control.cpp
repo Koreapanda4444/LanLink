@@ -105,7 +105,7 @@ LocalMessage decode_local_message(const std::span<const std::byte> bytes) {
 std::vector<std::byte> encode_local_diagnostics(
     const LocalDiagnostics& diagnostics) {
     if (diagnostics.last_error.size() > 512 ||
-        diagnostics.configuration > ClientConfigurationState::invalid_credentials ||
+        diagnostics.configuration > ClientConfigurationState::profile_error ||
         (diagnostics.configuration != ClientConfigurationState::configured &&
          (diagnostics.connected || diagnostics.authenticated || diagnostics.tcp_fallback || diagnostics.active_networks))) {
         throw std::invalid_argument("local diagnostic error is too long");
@@ -136,7 +136,7 @@ std::vector<std::byte> encode_local_diagnostics(
 LocalDiagnostics decode_local_diagnostics(const std::span<const std::byte> payload) {
     if (payload.size() < 34 || payload[0] > std::byte{1} ||
         payload[1] > std::byte{1} || payload[2] > std::byte{1} ||
-        payload[3] > std::byte{2} ||
+        payload[3] > std::byte{3} ||
         (payload[3] != std::byte{0} && (payload[0] != std::byte{0} ||
          payload[1] != std::byte{0} || payload[2] != std::byte{0}))) {
         throw std::invalid_argument("invalid local diagnostics");

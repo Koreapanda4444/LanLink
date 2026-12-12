@@ -131,6 +131,16 @@ int run_cli(const int argc, wchar_t* argv[]) {
                 if(argc<3)throw std::invalid_argument("server-accept URI [--confirm-switch] [--trust-pin]");q.action=protocol::ServerAction::accept_invitation;q.invitation_uri=value(2);
                 for(int i=3;i<argc;++i){const auto flag=value(i);if(flag=="--confirm-switch")q.approve_server_switch=true;else if(flag=="--trust-pin")q.trust_invitation_pin=true;else throw std::invalid_argument("Unknown invitation approval flag");}
                 q.expected_epoch=protocol::decode_server_state(lanlink::transport::local_pipe_request({protocol::LocalCommand::server_profiles,false,false,protocol::encode_server_request({})}).payload).connection_epoch;
+            } else if(action==L"server-reload" || action==L"server-restore" || action==L"server-reset") {
+                const bool destructive=action!=L"server-reload";
+                if((!destructive && argc!=2) || (destructive && (argc!=3 || value(2)!="--confirm")))
+                    throw std::invalid_argument("server-reload; server-restore --confirm; server-reset --confirm (profile index only; original files and device keys are retained)");
+                q.action=action==L"server-reload"?protocol::ServerAction::reload_store:action==L"server-restore"?protocol::ServerAction::restore_store:protocol::ServerAction::reset_store;
+                q.confirm_change=destructive;
+                q.expected_epoch=protocol::decode_server_state(lanlink::transport::local_pipe_request({protocol::LocalCommand::server_profiles,false,false,protocol::encode_server_request({})}).payload).connection_epoch;
+            } else if(action==L"server-autoconnect") {
+                if(argc!=3 || (value(2)!="on" && value(2)!="off"))throw std::invalid_argument("server-autoconnect on|off");
+                q.action=protocol::ServerAction::set_auto_connect;q.auto_connect=value(2)=="on";
             } else throw std::invalid_argument("Unknown server command");
             request.payload=protocol::encode_server_request(q);break;
         }
@@ -236,6 +246,8 @@ int run_cli(const int argc, wchar_t* argv[]) {
         if(command==protocol::LocalCommand::server_profiles) {
             const auto state=protocol::decode_server_state(response.payload);
             std::cout<<"selected: "<<state.selected_id<<"\nepoch: "<<state.connection_epoch<<"\nresult: "<<state.result_profile_id<<"\nnotice: "<<state.notice<<'\n';
+            std::cout<<"auto connect: "<<state.auto_connect<<'\n';
+            if(!state.store_error.empty())std::cout<<"profile store error: "<<state.store_error<<"\nvalid backup: "<<state.can_restore_backup<<"\nRecovery: server-reload, server-restore --confirm, or server-reset --confirm. Device files are retained.\n";
             for(const auto& p:state.profiles)std::cout<<p.id<<" "<<p.name<<" "<<p.host<<":"<<p.port<<" registered="<<p.has_credential<<" pin="<<p.public_key_pin<<'\n';
         } else if(request.command==protocol::LocalCommand::network_management) {
             const auto result=protocol::decode_management_result(response.payload);std::cout<<protocol::network_result_code_name(result.code)<<" revision="<<result.policy.revision<<" managed="<<result.policy.managed<<" hubs="<<result.policy.hubs.size()<<" rules="<<result.policy.rules.size()<<" routes="<<result.policy.routes.size()<<'\n';
@@ -255,7 +267,7 @@ int run_cli(const int argc, wchar_t* argv[]) {
             }
             for (const auto& device:result.devices) std::cout << hex_id(device.device_id) << " " << device.label << (device.revoked ? " [revoked]" : "") << '\n';
         } else if (command == protocol::LocalCommand::status) {
-            if (response.payload.size() != 8 || response.payload[3] > std::byte{2}) {
+            if (response.payload.size() != 8 || response.payload[3] > std::byte{3}) {
                 throw std::runtime_error("invalid service status");
             }
             std::uint32_t networks = 0;
@@ -264,7 +276,7 @@ int run_cli(const int argc, wchar_t* argv[]) {
             }
             std::cout << "connected: " << (response.payload[0] != std::byte{0})
                       << "\nauthenticated: " << (response.payload[1] != std::byte{0})
-                      << "\nserver configuration: " << (response.payload[3] == std::byte{1} ? "unconfigured" : response.payload[3] == std::byte{2} ? "invalid credentials" : "configured")
+                      << "\nserver configuration: " << (response.payload[3] == std::byte{3} ? "profile store error" : response.payload[3] == std::byte{1} ? "unconfigured" : response.payload[3] == std::byte{2} ? "invalid credentials" : "configured")
                       << "\ntcp fallback: " << (response.payload[2] != std::byte{0})
                       << "\nactive networks: " << networks << '\n';
         } else if (command == protocol::LocalCommand::list) {
@@ -305,7 +317,7 @@ int run_cli(const int argc, wchar_t* argv[]) {
             const auto metrics = protocol::decode_local_diagnostics(response.payload);
             std::cout << "connected: " << metrics.connected
                       << "\nauthenticated: " << metrics.authenticated
-                      << "\nserver configuration: " << (metrics.configuration == protocol::ClientConfigurationState::unconfigured ? "unconfigured" : metrics.configuration == protocol::ClientConfigurationState::invalid_credentials ? "invalid credentials" : "configured")
+                      << "\nserver configuration: " << (metrics.configuration == protocol::ClientConfigurationState::profile_error ? "profile store error" : metrics.configuration == protocol::ClientConfigurationState::unconfigured ? "unconfigured" : metrics.configuration == protocol::ClientConfigurationState::invalid_credentials ? "invalid credentials" : "configured")
                       << "\ntcp fallback: " << metrics.tcp_fallback
                       << "\nactive networks: " << metrics.active_networks
                       << "\nlatency: ";

@@ -284,7 +284,7 @@ constexpr std::array catalog{
     Translation{"Finish","완료"},
     Translation{"Network updated.","네트워크가 갱신되었습니다."},
     Translation{"Join request sent. Waiting for the network owner to approve this device.","참여 요청을 보냈습니다. 관리자의 승인을 기다리는 중입니다."},
-    Translation{"Accounts are optional. This device is registered with the server.","계정은 선택 사항입니다. 현재 기기는 릴레이 토큰으로 사용 중입니다."},
+    Translation{"Accounts are optional. This device is registered with the server.","계정은 선택 사항입니다. 현재 기기는 서버에 개별 등록되어 있습니다."},
     Translation{"permission_denied","권한이 없거나 입력한 비밀번호·초대가 올바르지 않습니다."},
     Translation{"invite_required","네트워크 비밀번호 또는 관리자의 초대가 필요합니다."},
     Translation{"not_found","대상을 찾을 수 없습니다."},
@@ -307,6 +307,9 @@ constexpr std::array catalog{
     Translation{"revalidating","경로 재검증 중"},
     Translation{"revoked","접근 권한 폐기됨"},
     Translation{"stopped","중지됨"},
+    Translation{"Profile recovery","프로필 복구"},
+    Translation{"Server profiles could not be read. The service is running; recover the profile index before connecting.","서버 프로필을 읽지 못했습니다. 서비스는 실행 중입니다. 연결하기 전에 프로필 인덱스를 복구하세요."},
+    Translation{"Connect the selected server when the service starts","서비스 시작 시 선택한 서버에 자동 연결"},
     Translation{"Allow Teeworlds UDP on the LanLink interface. Try LAN refresh, then the host virtual IPv4:port. Custom server ports must be entered explicitly. Dedicated-server query verified; graphical gameplay remains unverified.","LanLink 인터페이스에서 Teeworlds UDP를 허용하세요. LAN 새로고침 후 호스트의 가상 IPv4:포트로 연결해 보세요. 사용자 지정 포트는 직접 입력해야 합니다. 전용 서버 조회를 검증했으며 실제 그래픽 게임 플레이는 아직 검증하지 않았습니다."}
 };
 }
