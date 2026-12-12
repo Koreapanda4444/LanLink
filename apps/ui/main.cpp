@@ -1,11 +1,5 @@
-#include "lanlink/core/component.hpp"
-#include "lanlink/protocol/network_messages.hpp"
-#include "lanlink/protocol/game_profiles.hpp"
 #include "desktop_view.hpp"
-#include "management_panel.hpp"
-#include "preferences.hpp"
-#include "lanlink/protocol/network_workflow.hpp"
-#include "lanlink/protocol/network_overview.hpp"
+#include "design.hpp"
 #include "lanlink_resources.h"
 
 #include <d3d11.h>
@@ -19,15 +13,13 @@
 #include <wincodec.h>
 
 #include <algorithm>
-#include <array>
+#include <iterator>
 #include <filesystem>
 #include <fstream>
-#include <span>
 #include <vector>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <optional>
 #include <memory>
 #include <stdexcept>

@@ -281,6 +281,16 @@ set_target_properties(lanlink_relay PROPERTIES OUTPUT_NAME "lanlink-relay")
 lanlink_enable_warnings(lanlink_relay)
 
 
+set(LANLINK_DESKTOP_SOURCES
+    apps/ui/desktop_view.cpp
+    apps/ui/desktop_network.cpp
+    apps/ui/desktop_state.cpp
+    apps/ui/desktop_dialogs.cpp
+    apps/ui/desktop_style.cpp
+    apps/ui/management_panel.cpp
+    apps/ui/network_model.cpp
+)
+
 if(WIN32)
     find_package(imgui CONFIG REQUIRED)
 
@@ -305,10 +315,9 @@ if(WIN32)
     lanlink_enable_warnings(lanlink_service)
 
     add_executable(lanlink_ui WIN32
-        apps/ui/management_panel.cpp
+        ${LANLINK_DESKTOP_SOURCES}
         apps/ui/preferences.cpp
         apps/ui/main.cpp
-        apps/ui/network_model.cpp
     )
 
     target_link_libraries(lanlink_ui PRIVATE lanlink_core lanlink_local_ipc advapi32 imgui::imgui d3d11 dxgi shell32 windowscodecs ole32)
@@ -344,7 +353,7 @@ if(UNIX AND LANLINK_BUILD_DESKTOP)
     find_package(imgui CONFIG REQUIRED)
     find_package(OpenGL REQUIRED)
     find_package(PNG REQUIRED)
-    add_executable(lanlink_ui apps/ui/posix_main.cpp apps/ui/posix_preferences.cpp apps/ui/network_model.cpp apps/ui/management_panel.cpp)
+    add_executable(lanlink_ui apps/ui/posix_main.cpp apps/ui/posix_preferences.cpp ${LANLINK_DESKTOP_SOURCES})
     target_compile_definitions(lanlink_ui PRIVATE LANLINK_LOGO_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/branding/lanlink.png")
     target_link_libraries(lanlink_ui PRIVATE lanlink_core lanlink_local_ipc imgui::imgui SDL3::SDL3 OpenGL::GL PNG::PNG)
     set_target_properties(lanlink_ui PROPERTIES OUTPUT_NAME "lanlink-ui")

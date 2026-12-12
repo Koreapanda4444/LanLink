@@ -1,3 +1,4 @@
+#include "format.hpp"
 #include "lanlink/core/component.hpp"
 #include "lanlink/protocol/local_control.hpp"
 #include "lanlink/protocol/server_profiles.hpp"
@@ -65,17 +66,7 @@ std::array<std::byte, N> parse_id(const std::wstring_view text) {
     return id;
 }
 
-std::string hex_id(const std::span<const std::byte> id) {
-    constexpr char digits[] = "0123456789abcdef";
-    std::string text;
-    text.reserve(id.size() * 2);
-    for (const auto byte : id) {
-        const auto value = std::to_integer<unsigned>(byte);
-        text += digits[value >> 4];
-        text += digits[value & 15];
-    }
-    return text;
-}
+using lanlink::ui::hex_id;
 
 lanlink::protocol::LocalCommand command_from(const std::wstring_view action) {
     using lanlink::protocol::LocalCommand;

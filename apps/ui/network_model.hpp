@@ -8,6 +8,7 @@
 #include "lanlink/protocol/path_diagnostics.hpp"
 
 #include <condition_variable>
+#include <exception>
 #include <chrono>
 #include <cstddef>
 #include <deque>
@@ -21,10 +22,10 @@ namespace lanlink::ui {
 
 struct NetworkSnapshot {
     std::optional<protocol::ServerState> servers;
-    std::uint64_t server_generation=0;
-    std::string server_error,server_result_id;
-    protocol::ServerAction server_action=protocol::ServerAction::list;
-    std::uint64_t server_operation_generation=0;
+    std::uint64_t server_generation = 0;
+    std::string server_error, server_result_id;
+    protocol::ServerAction server_action = protocol::ServerAction::list;
+    std::uint64_t server_operation_generation = 0;
     std::vector<protocol::NetworkSummary> networks;
     std::string message;
     std::string error;
@@ -39,20 +40,20 @@ struct NetworkSnapshot {
     protocol::LocalActivity activity;
     std::optional<protocol::ManagementResult> management;
     std::optional<protocol::ManagementResult> last_management_operation;
-    std::uint64_t management_operation_generation=0;
-    std::uint64_t management_generation=0;
+    std::uint64_t management_operation_generation = 0;
+    std::uint64_t management_generation = 0;
     std::chrono::steady_clock::time_point management_updated_at{};
-    bool management_supported=true;
-    std::optional<std::array<bool,2>> routing_options;
+    bool management_supported = true;
+    std::optional<std::array<bool, 2>> routing_options;
     std::optional<protocol::AccessResult> access;
     std::uint64_t access_generation = 0;
     std::optional<protocol::NetworkOperationResult> last_operation;
     std::uint64_t operation_generation = 0;
-    std::chrono::steady_clock::time_point peers_updated_at{},paths_updated_at{};
+    std::chrono::steady_clock::time_point peers_updated_at{}, paths_updated_at{};
 };
 
 class NetworkModel {
-public:
+  public:
     NetworkModel();
     ~NetworkModel();
 
@@ -62,22 +63,27 @@ public:
     void submit(protocol::LocalCommand command, std::vector<std::byte> payload = {});
     [[nodiscard]] NetworkSnapshot snapshot() const;
 
-private:
+  private:
     void process();
+    void apply_response(const protocol::LocalMessage& request, const protocol::LocalMessage& response);
+    void record_failure(const protocol::LocalMessage& request, const std::exception& error);
+    void mark_service_online_locked();
+    void set_operation_result_locked(protocol::NetworkResultCode code);
 
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     struct Pending : protocol::LocalMessage {
-        std::uint64_t epoch=0;
-        Pending(protocol::LocalCommand c,bool response,bool error,std::vector<std::byte> p,std::uint64_t e=0)
-            :protocol::LocalMessage{c,response,error,std::move(p)},epoch(e){}
+        std::uint64_t epoch = 0;
+        Pending(protocol::LocalCommand c, bool response, bool error, std::vector<std::byte> p,
+                std::uint64_t e = 0)
+            : protocol::LocalMessage{c, response, error, std::move(p)}, epoch(e) {}
     };
     std::deque<Pending> pending_;
     NetworkSnapshot state_;
-    bool paths_supported_=true;
+    bool paths_supported_ = true;
     bool games_supported_ = true;
     bool stopping_ = false;
     std::thread worker_;
 };
 
-}
+} // namespace lanlink::ui
