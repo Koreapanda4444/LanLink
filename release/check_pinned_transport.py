@@ -59,13 +59,16 @@ extendedKeyUsage=serverAuth
             (root/'master.token').write_text('private-loopback-transport-check-secret\n')
             (root/'master.token').chmod(0o600)
             thumbprint = None
+            legacy_environment = dict(os.environ)
             if os.name == 'nt':
+                # A pwsh 7 parent exports its own module directories. Native
+                # Windows PowerShell must load its matching Security/PKI modules.
+                legacy_environment['PSModulePath'] = str(Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/Modules')
                 run(['openssl', 'pkcs12', '-export', '-out', root/'cert.pfx', '-inkey', root/'key.pem',
-                     '-in', root/'cert.pem', '-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES',
-                     '-macalg', 'sha1', '-passout', 'pass:LanLinkFixture'])
+                     '-in', root/'cert.pem', '-passout', 'pass:LanLinkFixture'])
                 escaped = str(root/'cert.pfx').replace("'", "''")
                 thumbprint = run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
-                    f"$ErrorActionPreference='Stop';$c=Import-PfxCertificate -FilePath '{escaped}' -CertStoreLocation Cert:\\CurrentUser\\My -Password (ConvertTo-SecureString 'LanLinkFixture' -AsPlainText -Force);$c.Thumbprint"])
+                    f"$ErrorActionPreference='Stop';$c=Import-PfxCertificate -FilePath '{escaped}' -CertStoreLocation Cert:\\CurrentUser\\My -Password (ConvertTo-SecureString 'LanLinkFixture' -AsPlainText -Force);$c.Thumbprint"], env=legacy_environment)
                 if len(thumbprint) != 40 or not all(c in '0123456789ABCDEFabcdef' for c in thumbprint):
                     raise RuntimeError('Invalid imported fixture certificate thumbprint: '+thumbprint)
             try:
@@ -82,7 +85,7 @@ extendedKeyUsage=serverAuth
             finally:
                 if thumbprint:
                     run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
-                         f"$ErrorActionPreference='Stop';Remove-Item 'Cert:\\CurrentUser\\My\\{thumbprint}' -DeleteKey -Force"])
+                         f"$ErrorActionPreference='Stop';Remove-Item 'Cert:\\CurrentUser\\My\\{thumbprint}' -DeleteKey -Force"], env=legacy_environment)
 
 
 if __name__ == '__main__':

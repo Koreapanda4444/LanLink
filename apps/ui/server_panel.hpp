@@ -51,7 +51,8 @@ public:
             ImGui::TextWrapped("%s",t("Recovery preserves the original index as servers.state.saved-* and keeps device keys and credentials. Reset replaces only the saved server list, selection and startup-connection option. It does not delete networks or ownership on a server.","복구 시 원본 인덱스는 servers.state.saved-*로 보관하고 기기 키와 인증 파일은 유지합니다. 초기화는 저장된 서버 목록·선택 상태·시작 시 연결 옵션만 바꾸며, 서버의 네트워크나 소유권은 삭제하지 않습니다."));
             ImGui::BeginDisabled(state.busy || !state.servers);
             if(ImGui::Button(t("Reload profiles","다시 읽기")))safely([&]{protocol::ServerRequest r;r.action=protocol::ServerAction::reload_store;send(r);});
-            ImGui::Checkbox(t("I confirm replacing the profile index","프로필 인덱스 교체를 확인했습니다"),&recovery_confirm_);
+            ImGui::TextWrapped("%s",t("Restoring applies the backup's saved server selection and startup-connection setting. Confirm the recovered connection choice before continuing.","백업 복원은 저장된 서버 선택과 시작 시 연결 설정도 적용합니다. 복원되는 연결 선택을 확인한 뒤 진행하세요."));
+            ImGui::Checkbox(t("I confirm applying the saved profile index and connection choice","저장된 프로필 목록과 연결 선택 적용을 확인했습니다"),&recovery_confirm_);
             ImGui::BeginDisabled(!recovery_confirm_ || !state.servers || (unavailable && !state.servers->can_restore_backup));
             if(ImGui::Button(t("Restore last good backup","마지막 정상 백업 복원")))safely([&]{protocol::ServerRequest r;r.action=protocol::ServerAction::restore_store;r.confirm_change=true;send(r);recovery_confirm_=false;});
             ImGui::EndDisabled();

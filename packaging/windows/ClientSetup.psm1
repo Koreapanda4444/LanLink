@@ -399,7 +399,7 @@ function Get-LanLinkInstallation([string] $Directory, [switch] $Recover) {
 
 function Get-LanLinkMaintenanceCommand([string] $Directory, [string] $Mode) {
     $script = (Join-Path $Directory 'Maintenance-LanLink.ps1').Replace("'", "''")
-    $message = 'LanLink maintenance files are missing. Download LanLink Setup from https://github.com/Koreapanda4444/LanLink/releases/latest and choose Repair for the existing folder. Keep user data. / 유지보수 파일이 없습니다. 원본 설치 파일을 다시 받아 복구하세요. 사용자 데이터는 보존하세요.'
+    $message = 'LanLink maintenance files are missing. Use the matching or newer original Setup and choose Repair for the existing folder. Keep user data. Official downloads: https://github.com/Koreapanda4444/LanLink/releases/latest . For an Actions installation, recover the same source/build artifact from https://github.com/Koreapanda4444/LanLink/actions/workflows/build.yml . / 유지보수 파일이 없습니다. 설치에 사용한 빌드와 같거나 더 새로운 원본 Setup으로 기존 폴더를 복구하세요. 사용자 데이터는 보존하세요. Actions 설치본은 해당 실행의 동일 빌드 파일을 다시 받으세요.'
     $code = "if (Test-Path -LiteralPath '$script') { & '$script' -Mode $Mode } else { Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.MessageBox]::Show('$message', 'LanLink') | Out-Null; exit 1 }"
     'powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
 }

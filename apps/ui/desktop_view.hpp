@@ -174,7 +174,12 @@ public:
     [[nodiscard]] TrayState tray_state() const {
         const auto state=networks_.snapshot();
         const bool requested=state.servers && !state.servers->selected_id.empty();
-        const bool registered=state.servers && std::any_of(state.servers->profiles.begin(),state.servers->profiles.end(),[&](const auto& p){return p.has_credential && (preferred_server_.empty()?&p==&state.servers->profiles.front():p.id==preferred_server_);});
+        const protocol::ServerProfile* selected=nullptr;
+        if(state.servers) {
+            for(const auto& p:state.servers->profiles)if(p.id==preferred_server_)selected=&p;
+            if(!selected && !state.servers->profiles.empty())selected=&state.servers->profiles.front();
+        }
+        const bool registered=selected && selected->has_credential;
         const bool fault=state.servers && !state.servers->store_error.empty();
         const bool connected=state.service_online && state.diagnostics && state.diagnostics->authenticated;
         const bool error=requested && state.diagnostics && !state.diagnostics->last_error.empty();

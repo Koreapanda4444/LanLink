@@ -59,7 +59,7 @@ try {
     Launch-Again -Arguments @('--invite', $uri)
     if ((Wait-Window) -ne $window) { throw 'Invitation did not reach the existing window.' }
     $state = & $Cli server-list 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0 -or $state -match '^[0-9a-f]{40}\s' -or $state -notmatch '(?m)^selected: $') { throw 'Opening an invitation changed the service without consent.' }
+    if ($LASTEXITCODE -ne 0 -or $state -match '(?m)^[0-9a-f]{40}\s' -or $state -notmatch '(?m)^selected: $') { throw 'Opening an invitation changed the service without consent.' }
     [LanLinkWindowCheck]::SendMessage($window, 0x111, [IntPtr]41004, [IntPtr]::Zero) | Out-Null
     if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 0) { throw 'UI exit failed.' }
     if ((Get-Service LanLink).Status -ne 'Running') { throw 'UI exit stopped the service.' }

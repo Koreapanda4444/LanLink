@@ -1,5 +1,9 @@
 param([Parameter(Mandatory=$true)][string] $Setup)
 $ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    $env:PSModulePath = "$PSHOME\Modules" + [IO.Path]::PathSeparator +
+        [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
+}
 Set-StrictMode -Version Latest
 $root = Join-Path $env:RUNNER_TEMP 'LanLink-recovery-check'
 $target = Join-Path $root 'program'
@@ -78,7 +82,7 @@ try {
     $guidance = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $target 'Maintenance-LanLink.ps1') -Mode Repair -Silent 2>&1 | Out-String
     $code = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
-    if ($code -eq 0 -or $guidance -notmatch 'original Setup') { throw 'Missing maintenance files did not explain the original Setup recovery path.' }
+    if ($code -eq 0 -or $guidance -notmatch 'original\s+Setup') { throw 'Missing maintenance files did not explain the original Setup recovery path.' }
     Setup-Run -Mode repair
     Verify-Preserved
     # A corrupted marker plus missing service can still be verified against registration and payload provenance.
