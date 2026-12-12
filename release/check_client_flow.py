@@ -1,0 +1,177 @@
+"""Exercise two private relays and a native client service on an isolated Linux runner."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import tempfile
+import time
+
+
+def run(arguments, environment=None, success=True):
+    try:
+        result = subprocess.run(list(map(str, arguments)), env=environment, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=25)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError('Isolated client command timed out') from None
+    if (result.returncode == 0) != success:
+        raise RuntimeError('Unexpected command result: ' + result.stdout[-3000:])
+    return result.stdout.strip()
+
+
+def wait(ready, reason, seconds=20):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            value = ready()
+            if value:
+                return value
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            pass
+        time.sleep(.1)
+    raise RuntimeError(reason)
+
+
+def field(text, name):
+    match = re.search(r'^' + re.escape(name) + r': (.*)$', text, re.M)
+    if not match:
+        raise RuntimeError('Missing client response field: ' + name)
+    return match[1]
+
+
+def check(relay, service, cli):
+    if os.geteuid() != 0 or not Path('/dev/net/tun').exists():
+        raise RuntimeError('The native service fixture requires an isolated Linux runner with TUN privileges')
+    with tempfile.TemporaryDirectory(prefix='ll-flow-', dir='/tmp') as temporary:
+        root = Path(temporary)
+        processes, logs = [], []
+        def spawn(arguments, environment=None):
+            log = (root / f'process-{len(logs)}.log').open('w+')
+            logs.append(log)
+            process = subprocess.Popen(list(map(str, arguments)), env=environment, stdout=log, stderr=log)
+            processes.append(process)
+            return process
+        def stop(process, crash=False):
+            if process.poll() is None:
+                process.kill() if crash else process.terminate()
+                process.wait(timeout=15)
+        try:
+            servers = []
+            for name in ('a', 'b'):
+                folder = root / name
+                folder.mkdir()
+                port = 0
+                for _ in range(20):
+                    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as lease, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                        lease.bind(('127.0.0.1', 0))
+                        candidate = lease.getsockname()[1]
+                        try:
+                            udp.bind(('127.0.0.1', candidate))
+                        except OSError:
+                            continue
+                        port = candidate
+                        break
+                if not port:
+                    raise RuntimeError('Could not reserve a private TCP/UDP relay port')
+                run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1', '-subj', '/CN=LanLink fixture', '-addext', 'subjectAltName=IP:127.0.0.1', '-addext', 'basicConstraints=critical,CA:FALSE', '-addext', 'extendedKeyUsage=serverAuth', '-keyout', folder/'key.pem', '-out', folder/'cert.pem'])
+                (folder/'master.token').write_text('isolated-server-administrator-secret-' + name + '\n')
+                (folder/'master.token').chmod(0o600)
+                config = folder/'relay.conf'
+                config.write_text(f'listen_host=127.0.0.1\nrelay_port={port}\ntls_certificate_file={folder}/cert.pem\ntls_private_key_file={folder}/key.pem\nauth_token_file={folder}/master.token\nrelay_database_file={folder}/relay.db\nlog_directory={folder}/logs\nrelay_require_device_registration=true\n')
+                server = spawn([relay, config])
+                def listening():
+                    with socket.create_connection(('127.0.0.1', port), timeout=.5):
+                        return True
+                wait(listening, 'Relay did not start')
+                servers.append((config, port, run([relay, '--certificate-pin', folder/'cert.pem']), server))
+            endpoint = root/'control.sock'
+            environment = dict(os.environ, LANLINK_CONTROL_SOCKET=str(endpoint))
+            def control(*arguments, success=True):
+                return run([cli, *arguments], environment, success)
+            def start_client(folder):
+                folder.mkdir(exist_ok=True)
+                config = folder/'client.conf'
+                config.write_text(f'auth_token_file={folder}/unused.token\ndevice_identity_file={folder}/device.identity\nlog_directory={folder}/logs\nreconnect_initial_delay_ms=100\nreconnect_max_delay_ms=300\n')
+                process = spawn([service, '--console', config], environment)
+                wait(lambda: 'epoch:' in control('server-list'), 'Unconfigured service IPC did not start')
+                return process
+            def connected():
+                return 'authenticated: 1' in control('diagnostics')
+            owner = root/'owner'
+            client = start_client(owner)
+            if 'server configuration: unconfigured' not in control('diagnostics'):
+                raise RuntimeError('Missing server was reported as an error')
+            ids = []
+            for index, (config, port, pin, _) in enumerate(servers):
+                identity = field(control('server-add', f'Server {index}', '127.0.0.1', str(port), pin), 'result')
+                ids.append(identity)
+                code = run([relay, '--device-code', config])
+                control('server-enroll', identity, code, f'Owner {index}')
+                control('server-enroll', identity, code, f'Owner {index}', success=False)
+            first, second = ids
+            control('server-connect', first)
+            wait(connected, 'Server A did not authenticate')
+            network = re.findall(r'\b[0-9a-f]{32}\b', control('create', 'Private fixture network'))[-1]
+            wait(lambda: network in control('list'), 'Created network was not restored to the client')
+            before = field(control('server-list'), 'epoch')
+            control('server-edit', first, 'Renamed server', '127.0.0.1', str(servers[0][1]), servers[0][2])
+            if field(control('server-list'), 'epoch') != before:
+                raise RuntimeError('Renaming a profile restarted its connection')
+            control('server-connect', second)
+            wait(connected, 'Server B did not authenticate')
+            if network in control('list'):
+                raise RuntimeError('Server A network leaked into server B')
+            control('server-connect', first)
+            wait(connected, 'Server A did not reconnect')
+            wait(lambda: network in control('list'), 'Membership was not restored after switching servers')
+            link = field(control('invite-link', network), 'Invitation link')
+            invitation = run([relay, '--device-invite', servers[0][0], '127.0.0.1', str(servers[0][1]), link])
+            control('stop')
+            if client.wait(timeout=15) != 0:
+                raise RuntimeError('Client did not stop normally')
+            invited = root/'invited'
+            client = start_client(invited)
+            control('server-accept', invitation, success=False)
+            if field(control('server-list'), 'selected'):
+                raise RuntimeError('Unconfirmed invitation selected a server')
+            control('server-accept', invitation, '--confirm-switch', '--trust-pin')
+            wait(connected, 'Invited device did not authenticate')
+            wait(lambda: network in control('list'), 'Server invitation did not continue to network joining')
+            credential = next((invited/'profiles').rglob('*.credential'))
+            digest = hashlib.sha256(credential.read_bytes()).digest()
+            stop(client, crash=True)
+            endpoint.unlink(missing_ok=True)
+            client = start_client(invited)
+            wait(connected, 'Saved server selection did not recover after a crash')
+            if hashlib.sha256(credential.read_bytes()).digest() != digest:
+                raise RuntimeError('Restart replaced the individual device credential')
+            control('server-disconnect')
+            wait(lambda: not connected(), 'Disconnect retained the previous connection')
+            if field(control('server-list'), 'selected'):
+                raise RuntimeError('Disconnect retained the active server selection')
+            control('stop')
+            if client.wait(timeout=15) != 0:
+                raise RuntimeError('Client did not finish shutdown')
+            print('Native Linux service: one-use enrollment, isolated server switching, explicit invitation consent, network joining, native TUN lifecycle and crash recovery passed')
+        except BaseException:
+            for log in logs:
+                log.flush()
+                log.seek(0)
+                print(re.sub(r'[0-9a-f]{40,64}', '<fixture identifier>', log.read()[-2000:]))
+            raise
+        finally:
+            for process in reversed(processes):
+                stop(process)
+            for log in logs:
+                log.close()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('relay', type=Path)
+    parser.add_argument('service', type=Path)
+    parser.add_argument('cli', type=Path)
+    args = parser.parse_args()
+    check(*(path.resolve() for path in (args.relay, args.service, args.cli)))

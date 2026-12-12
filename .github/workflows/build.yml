@@ -141,6 +141,12 @@ jobs:
     - name: Package Linux desktop client
       if: runner.os == 'Linux'
       run: cmake --build build --target lanlink_client_archive
+    - name: Check packaged Linux client installation and idle service
+      if: runner.os == 'Linux' && steps.scope.outputs.presentation_only != 'true'
+      run: python3 release/check_client_install.py build/portable-client
+    - name: Check native Linux server registration and network flow
+      if: runner.os == 'Linux' && steps.scope.outputs.presentation_only != 'true'
+      run: sudo python3 release/check_client_flow.py build/lanlink-relay build/portable-client/bin/lanlink-service build/portable-client/bin/lanlink-ui-cli
     - name: Package Windows client
       if: runner.os == 'Windows'
       run: cpack --config build/CPackConfig.cmake -C Release -B artifacts
@@ -244,6 +250,8 @@ jobs:
       run: |-
         plutil -lint deploy/macos/com.lanlink.client.plist
         cmake --build build/macos-client --target lanlink_client_archive
+    - name: Check packaged macOS client installation and idle service
+      run: python3 release/check_client_install.py build/macos-client/portable-client
     - name: Upload macOS client
       uses: actions/upload-artifact@v4
       with:
