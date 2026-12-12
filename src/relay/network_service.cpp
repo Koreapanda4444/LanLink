@@ -218,6 +218,20 @@ bool NetworkService::can_manage_network(const storage::NetworkId& n,const auth::
     const auto policy=store_.network_policy(n);
     return policy.managed && management_capable_.contains(actor) && store_.find_virtual_ipv4_lease(n,actor) && protocol::policy_role(policy,actor)==protocol::AccessRole::administrator;
 }
+protocol::NetworkResultCode NetworkService::validate_member_management(
+    const auth::DeviceId& actor, const protocol::NetworkMemberRequest& request, bool network_exists) const {
+    if (!network_exists) {
+        return protocol::NetworkResultCode::not_found;
+    }
+    if (!can_manage_network(request.network_id, actor)) {
+        return protocol::NetworkResultCode::permission_denied;
+    }
+    if (!store_.find_device(request.device_id)) {
+        return protocol::NetworkResultCode::target_not_found;
+    }
+    return protocol::NetworkResultCode::success;
+}
+
 bool NetworkService::traffic_allowed(const storage::NetworkId& n,const auth::DeviceId& a,const auth::DeviceId& b,bool fanout) const {
     const auto policy=store_.network_policy(n);
     return (!policy.managed || (management_capable_.contains(a) && management_capable_.contains(b))) && (fanout?protocol::policy_fanout_allows(policy,a,b):protocol::policy_allows(policy,a,b));
@@ -868,20 +882,9 @@ NetworkOperationOutcome NetworkService::invite_member(
         store_.record_device(actor, now_ms);
         const auto network = store_.find_network(request.network_id);
 
-        if (!network) {
-            return operation_outcome(protocol::NetworkOperation::invite,
-                                     protocol::NetworkResultCode::not_found,
-                                     request.network_id);
-        }
-        if (!can_manage_network(request.network_id,actor)) {
-            return operation_outcome(protocol::NetworkOperation::invite,
-                                     protocol::NetworkResultCode::permission_denied,
-                                     request.network_id);
-        }
-        if (!store_.find_device(request.device_id)) {
-            return operation_outcome(protocol::NetworkOperation::invite,
-                                     protocol::NetworkResultCode::target_not_found,
-                                     request.network_id);
+        if (const auto code=validate_member_management(actor,request,network.has_value());
+            code!=protocol::NetworkResultCode::success) {
+            return operation_outcome(protocol::NetworkOperation::invite,code,request.network_id);
         }
 
         const auto members = store_.list_members(request.network_id);
@@ -941,20 +944,9 @@ NetworkOperationOutcome NetworkService::approve_member(
         store_.record_device(actor, now_ms);
         const auto network = store_.find_network(request.network_id);
 
-        if (!network) {
-            return operation_outcome(protocol::NetworkOperation::approve,
-                                     protocol::NetworkResultCode::not_found,
-                                     request.network_id);
-        }
-        if (!can_manage_network(request.network_id,actor)) {
-            return operation_outcome(protocol::NetworkOperation::approve,
-                                     protocol::NetworkResultCode::permission_denied,
-                                     request.network_id);
-        }
-        if (!store_.find_device(request.device_id)) {
-            return operation_outcome(protocol::NetworkOperation::approve,
-                                     protocol::NetworkResultCode::target_not_found,
-                                     request.network_id);
+        if (const auto code=validate_member_management(actor,request,network.has_value());
+            code!=protocol::NetworkResultCode::success) {
+            return operation_outcome(protocol::NetworkOperation::approve,code,request.network_id);
         }
 
         const auto members = store_.list_members(request.network_id);
@@ -1021,20 +1013,9 @@ NetworkOperationOutcome NetworkService::kick_member(
         store_.record_device(actor, now_ms);
         const auto network = store_.find_network(request.network_id);
 
-        if (!network) {
-            return operation_outcome(protocol::NetworkOperation::kick,
-                                     protocol::NetworkResultCode::not_found,
-                                     request.network_id);
-        }
-        if (!can_manage_network(request.network_id,actor)) {
-            return operation_outcome(protocol::NetworkOperation::kick,
-                                     protocol::NetworkResultCode::permission_denied,
-                                     request.network_id);
-        }
-        if (!store_.find_device(request.device_id)) {
-            return operation_outcome(protocol::NetworkOperation::kick,
-                                     protocol::NetworkResultCode::target_not_found,
-                                     request.network_id);
+        if (const auto code=validate_member_management(actor,request,network.has_value());
+            code!=protocol::NetworkResultCode::success) {
+            return operation_outcome(protocol::NetworkOperation::kick,code,request.network_id);
         }
         if (request.device_id == network->owner_device_id ||
             (actor!=network->owner_device_id && protocol::policy_role(store_.network_policy(request.network_id),request.device_id)==protocol::AccessRole::administrator)) {

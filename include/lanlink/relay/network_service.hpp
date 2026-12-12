@@ -190,6 +190,9 @@ private:
     };
 
     [[nodiscard]] bool traffic_allowed(const storage::NetworkId& network,const auth::DeviceId& first,const auth::DeviceId& second,bool fanout=false) const;
+    // Called with mutex_ held, after recording the actor and looking up the network.
+    [[nodiscard]] protocol::NetworkResultCode validate_member_management(const auth::DeviceId& actor,
+        const protocol::NetworkMemberRequest& request, bool network_exists) const;
     [[nodiscard]] bool can_manage_network(const storage::NetworkId& network,const auth::DeviceId& actor) const;
     void audit_network_outcome(const auth::DeviceId& actor,const NetworkOperationOutcome& outcome,std::int64_t now_ms) noexcept;
     void audit_locked(protocol::AuditKind kind,const auth::DeviceId& actor,const auth::DeviceId& target,
