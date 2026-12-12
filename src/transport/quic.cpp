@@ -1403,8 +1403,9 @@ public:
             throw;
         }
 
+        const bool rejected=trust_rejected_.load();
         finish_run();
-        if(trust_rejected_.load())throw CertificateVerificationError("Server certificate, hostname or public key verification failed; connection blocked");
+        if(rejected)throw CertificateVerificationError("Server certificate, hostname or public key verification failed; connection blocked");
     }
 
     void stop() noexcept {
