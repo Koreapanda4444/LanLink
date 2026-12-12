@@ -20,6 +20,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LANLINK_BUILD_DESKTOP)
         DESTINATION . RENAME SERVER-SETUP.md COMPONENT portable-client)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/docs/clients-posix.md"
         DESTINATION . RENAME INSTALL.md COMPONENT portable-client)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/release/${PROJECT_VERSION}.md"
+        DESTINATION . RENAME RELEASE-NOTES.md COMPONENT portable-client)
     foreach(dependency msquic openssl sqlite3 imgui sdl3 libpng zlib)
         install(FILES "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/${dependency}/copyright"
             DESTINATION licenses RENAME "${dependency}.txt" COMPONENT portable-client)
@@ -29,7 +31,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LANLINK_BUILD_DESKTOP)
         COMMAND ${CMAKE_COMMAND} --install "${CMAKE_CURRENT_BINARY_DIR}" --prefix "${CMAKE_CURRENT_BINARY_DIR}/portable-client" --component portable-client
         COMMAND ${CMAKE_COMMAND} -E chdir "${CMAKE_CURRENT_BINARY_DIR}/portable-client"
             ${CMAKE_COMMAND} -E tar czf "${CMAKE_CURRENT_BINARY_DIR}/artifacts/LanLink-${PROJECT_VERSION}-linux-${LANLINK_PACKAGE_ARCHITECTURE}.tar.gz"
-            --format=gnutar bin lib share licenses build-info.json INSTALL.md SERVER-SETUP.md client_setup.py install-client.py uninstall-client.py lanlink.desktop lanlink-client.service
+            --format=gnutar bin lib share licenses build-info.json INSTALL.md SERVER-SETUP.md RELEASE-NOTES.md client_setup.py install-client.py uninstall-client.py lanlink.desktop lanlink-client.service
         DEPENDS lanlink_service lanlink_ui lanlink_ui_cli)
 endif()
 
@@ -53,6 +55,8 @@ if(APPLE AND LANLINK_BUILD_DESKTOP)
         DESTINATION . RENAME SERVER-SETUP.md COMPONENT portable-client)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/docs/clients-posix.md"
         DESTINATION . RENAME INSTALL.md COMPONENT portable-client)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/release/${PROJECT_VERSION}.md"
+        DESTINATION . RENAME RELEASE-NOTES.md COMPONENT portable-client)
     foreach(dependency msquic openssl sqlite3 imgui sdl3 libpng zlib)
         install(FILES "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/${dependency}/copyright"
             DESTINATION licenses RENAME "${dependency}.txt" COMPONENT portable-client)

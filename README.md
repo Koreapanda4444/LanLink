@@ -24,7 +24,7 @@ Run your own Relay or join a server operated by someone you trust. LanLink does 
 
 ## Getting Started
 
-1. Download a package for your operating system. On Windows, run `LanLink-Setup-1.0.0-windows-x64.exe`.
+1. Download a package for your operating system. On Windows, run `LanLink-Setup-1.1.0-windows-x64.exe`.
 2. Open **Server → Add server** and save the operator's host and port, or open a `lanlink://` invitation.
 3. In the server settings **Device** tab, register with the operator's one-use code, then click **Connect**. For a self-signed server, verify its SPKI SHA-256 public-key fingerprint with the operator.
 4. Use the **Network** menu to create a network or join by ID, password or invitation. Wait for owner approval if the network requires it.
@@ -32,7 +32,7 @@ Run your own Relay or join a server operated by someone you trust. LanLink does 
 
 Installation does not ask for server addresses or authentication details. The app and service can start without a saved server. User data locations are managed automatically.
 
-The current published release is **LanLink 1.0.0**, tagged **v1.0.0-preview.6**. Later changes on `main` are included in downloads only after another release is published. Check `build-info.json` and `release-manifest.json` for a package's source commit.
+The official release is **[LanLink 1.1.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.1.0)**, tagged **v1.1.0**. Check `build-info.json` and `release-manifest.json` for a package's source commit.
 
 | Component | Supported baseline |
 |---|---|
@@ -43,7 +43,7 @@ The current published release is **LanLink 1.0.0**, tagged **v1.0.0-preview.6**.
 
 The Windows Setup EXE also provides **Modify**, **Repair** and **Uninstall**. Modify changes the optional CLI and shortcuts. Repair and ordinary reinstallation preserve settings, server profiles and device credentials. Uninstall keeps user data by default; deletion requires an explicit choice.
 
-New source builds compare product version and an ordered build number before maintenance. A newer Setup updates the installed options and data; an older Setup cannot repair over a newer installation. If installation records or cached maintenance files are damaged, use the matching or newer original Setup and choose Repair. These changes on `main` are not yet in the existing release.
+LanLink 1.1.0 compares product version and an ordered build number before maintenance. A newer Setup updates the installed options and data; an older Setup cannot repair over a newer installation. If installation records or cached maintenance files are damaged, use the matching or newer original Setup and choose Repair.
 
 For Linux and macOS installation, service access and removal, see the [native client guide](docs/clients-posix.md). The client and Relay use separate paths and services and can coexist on a Linux host.
 

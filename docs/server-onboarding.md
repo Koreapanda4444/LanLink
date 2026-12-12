@@ -87,7 +87,7 @@ lanlink-ui-cli server-accept 'lanlink://connect/...' --confirm-switch --trust-pi
 
 ## English quick start
 
-Install without server details. Open **Add server**, save the host/port, verify an optional operator-provided SPKI SHA-256 pin, register with a one-use operator code, then press **Connect**. Create or join networks after server authentication. Multiple isolated profiles are supported, with one active server. Editing an endpoint or pin requires fresh registration. Repair/reinstall preserves profiles and protected credentials.
+Install without server details. Open **Add server**, save the host/port, verify an optional operator-provided SPKI SHA-256 pin, register with a one-use operator code, then press **Connect**. Create or join networks after server authentication. Multiple isolated profiles are supported, with one active server. A verified move to another address of the same server preserves registration. Explicitly approved and verified key rotation can also preserve it; replacing the profile with a different server requires fresh registration. Repair/reinstall preserves profiles and protected credentials.
 
 Self-host with `sudo python3 setup-relay.py HOST --port 4433`. Share the generated short-lived invitation privately. Keep the master token and TLS private key on the relay host. Local `--device-code`, `--device-list`, `--device-revoke` and `--device-code-revoke` manage device access. New installations require individual registration. A server invitation cannot bypass network membership checks. Opening a `lanlink://` link only shows a review dialog; connection and server switching require explicit consent.
 

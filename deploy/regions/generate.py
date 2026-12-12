@@ -12,7 +12,9 @@ import tempfile
 from urllib.parse import urlsplit
 from common import digest, require
 
-VERSION = "1.0.0"
+_package_metadata = Path(__file__).resolve().parent.parent / "build-info.json"
+VERSION = (json.loads(_package_metadata.read_text())["version"] if _package_metadata.is_file() else
+           json.loads((Path(__file__).resolve().parents[2] / "vcpkg.json").read_text())["version-string"])
 LIMITS = {
     "relay_send_queue_bytes", "relay_send_queue_frames", "relay_control_requests_per_second",
     "relay_health_requests_per_second", "relay_device_bytes_per_second", "relay_network_bytes_per_second",

@@ -11,7 +11,7 @@ import tarfile
 import zipfile
 
 
-VERSION = "1.0.0"
+VERSION = json.loads((Path(__file__).parent.parent / "vcpkg.json").read_text())["version-string"]
 DEPENDENCY_POLICY = json.loads((Path(__file__).parent / "dependencies.json").read_text())
 def overlay_digest(source):
     return hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest()
@@ -159,6 +159,11 @@ def inspect_package(path, kind, commit, require_clean=True, distribution=None, r
                 require(offset <= len(data) - 6 and data[offset:offset + 4] == b"PE\0\0" and
                         struct.unpack_from("<H", data, offset + 4)[0] == 0x8664,
                         "Windows binary is not x64")
+                if name in {"bin/lanlink-service.exe", "bin/lanlink-ui.exe", "bin/lanlink-ui-cli.exe"}:
+                    major, minor, patch = map(int, VERSION.split("."))
+                    fixed = struct.pack("<IIII", 0xfeef04bd, 0x00010000, (major << 16) | minor, patch << 16)
+                    require(fixed in data and VERSION.encode("utf-16-le") in data,
+                            "Windows executable version resource differs from the package")
     else:
         require(metadata["system"] == "Linux" and metadata["distribution"] ==
                 (distribution or "linux"), "relay distribution mismatch")
@@ -197,7 +202,7 @@ def inspect_native_package(path, commit):
     require(metadata["protocol_version"] == 5 and metadata["vcpkg_manifest"]["builtin-baseline"] == BASELINE and
             metadata["vcpkg_manifest"]["version-string"] == VERSION, "native dependency or protocol mismatch")
     architecture = metadata["architecture"]
-    required = {"build-info.json", "INSTALL.md", "SERVER-SETUP.md", "client_setup.py", "install-client.py", "uninstall-client.py",
+    required = {"build-info.json", "INSTALL.md", "SERVER-SETUP.md", "RELEASE-NOTES.md", "client_setup.py", "install-client.py", "uninstall-client.py",
                 "bin/lanlink-service", "bin/lanlink-ui-cli"}
     required |= {f"licenses/{name}.txt" for name in ("msquic", "openssl", "sqlite3", "imgui", "sdl3", "libpng", "zlib")}
     if metadata["system"] == "Linux":
@@ -216,7 +221,7 @@ def inspect_native_package(path, commit):
                      "LanLink.app/Contents/Resources/LanLink.icns", "LanLink.app/Contents/Resources/lanlink.png",
                      "com.lanlink.client.plist"}
         info = plistlib.loads(files["LanLink.app/Contents/Info.plist"])
-        require(info["CFBundleIdentifier"] == "com.lanlink.desktop" and info["CFBundleShortVersionString"] == VERSION,
+        require(info["CFBundleIdentifier"] == "com.lanlink.desktop" and info["CFBundleShortVersionString"] == VERSION and info["CFBundleVersion"] == VERSION,
                 "native app identity or version mismatch")
         binaries = ("bin/lanlink-service", "bin/lanlink-ui-cli", "LanLink.app/Contents/MacOS/LanLink")
         for name in binaries:
@@ -240,8 +245,14 @@ def inspect_installer(path, commit):
     major, minor, patch = map(int, VERSION.split("."))
     version = struct.pack("<IIII", 0xfeef04bd, 0x00010000, (major << 16) | minor, patch << 16)
     require(version in data and commit.encode("utf-16-le") in data, "installer version or source commit mismatch")
+    description = re.search(re.escape("LanLink Windows installer (build ".encode("utf-16-le")) +
+                            rb"((?:[0-9]\x00)+)" + re.escape(")".encode("utf-16-le")), data)
+    require(description is not None, "installer ordered build number is missing")
+    build_number = int(description.group(1).decode("utf-16-le"))
+    require(build_number > 0, "installer ordered build number must be positive")
     return {"name": Path(path).name, "sha256": digest(path), "size_bytes": len(data),
-            "build": {"version": VERSION, "source_commit": commit, "system": "Windows", "architecture": "x64"}}
+            "build": {"version": VERSION, "source_commit": commit, "build_number": build_number,
+                      "system": "Windows", "architecture": "x64"}}
 
 
 def prepare(directory, commit, native=False):
@@ -264,6 +275,8 @@ def prepare(directory, commit, native=False):
     (directory / "SHA256SUMS").write_text("".join(
         f"{digest(directory / name)}  {name}\n" for name in checksummed))
     verify(directory, commit, native=native)
+    if native:
+        verify_contents(directory, commit)
     return manifest
 
 
@@ -291,6 +304,29 @@ def verify(directory, commit, native=False):
         require(asset["sha256"] == entries[asset["name"]] and
                 asset["size_bytes"] == (directory / asset["name"]).stat().st_size,
                 "release manifest hash or size mismatch")
+    return manifest
+
+
+def verify_contents(directory, commit):
+    """Reinspect the exact native files before and after a release upload."""
+    directory = Path(directory)
+    manifest = verify(directory, commit, native=True)
+    expected = PACKAGES | {f"LanLink-{VERSION}-linux-x64.tar.gz", f"LanLink-{VERSION}-macos-arm64.zip"}
+    require({a["name"] for a in manifest["assets"]} == expected, "official release requires all five platform packages")
+    require({p.name for p in directory.iterdir()} == expected | {"SHA256SUMS", "release-manifest.json", "INSTALL.md"},
+            "release directory contains unexpected files")
+    notes = Path(__file__).with_name(f"{VERSION}.md").read_bytes()
+    for asset in manifest["assets"]:
+        path = directory / asset["name"]
+        if path.name == INSTALLER:
+            actual = inspect_installer(path, commit)
+        else:
+            kind = next((kind for kind, name in ARCHIVES.items() if name == path.name), None)
+            actual = inspect_package(path, kind, commit) if kind else inspect_native_package(path, commit)
+            files, _ = read_archive(path)
+            require(files["RELEASE-NOTES.md"].replace(b"\r\n", b"\n") == notes.replace(b"\r\n", b"\n"),
+                    "packaged release notes differ from the source")
+        require(actual == asset, "package inspection differs from the release manifest")
     return manifest
 
 

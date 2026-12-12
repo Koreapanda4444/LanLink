@@ -54,7 +54,7 @@ def main():
             run["event"] == "push" and run["path"] == ".github/workflows/build.yml" and
             run["status"] == "completed" and run["conclusion"] == "success",
             "source run is not a successful main build for the requested commit")
-    required = {"windows-latest", "ubuntu-latest", "macOS native client",
+    required = {"windows-latest", "ubuntu-24.04", "macOS native client",
                 "Linux x64 relay (glibc 2.34)", "Relay on Ubuntu 22.04",
                 "Relay on Debian 12", f"Verify {VERSION} release packages"}
     jobs = api(f"{base}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")["jobs"]

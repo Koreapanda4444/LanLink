@@ -51,3 +51,13 @@ sudo python3 release/check_client_flow.py build/lanlink-relay build/portable-cli
 배포용 빌드는 전체 Git 이력을 체크아웃한다. `build-info.json`의 `version`과 정수 `build_number`(첫 부모 이력 수)를 함께 비교하고 `source_commit`은 출처만 식별한다. 얕은 복제나 출처 없는 소스에서 빌드 번호를 임의로 추정하지 않는다. CI는 0이거나 출처가 불일치하는 패키지를 거부하며 Windows 설치기도 순서가 없는 패키지를 설치하지 않는다.
 
 `-DLANLINK_BUILD_RELEASE_CHECKS=ON`은 설치하지 않는 작은 네이티브 연결 검사 실행 파일을 빌드한다. `python3 release/check_pinned_transport.py PATH_TO_CHECK`는 임시 로컬 서버에서 지문 QUIC, TLS 대체·QUIC 복귀, 잘못된 지문·호스트·인증서 용도·유효 기간 거부를 검사한다. Windows에서는 검사 전용 인증서를 현재 사용자 My 저장소에 넣고 검사 후 개인 키와 함께 제거한다. 실제 제품의 기기 승인 정책·OS 신뢰 저장소를 끄지 않는다. 설치·프로필·트레이 검사는 기존 네이티브 CI 안에서 수행하고 패키지에는 검사 실행 파일을 넣지 않는다. 실물 공유기 NAT·혼합 OS 실시간 게임 시험은 이 검사와 별개다.
+
+제품 버전의 공통 정의는 `vcpkg.json`의 `version-string`이다. CMake의 실행 파일·리소스·앱·패키지 버전과 Python 패키지 검사는 이 값을 사용하고, Windows Setup은 실제 패키지의 `build-info.json`에서 버전과 빌드 번호를 전달받는다.
+
+## 정식 발행
+
+버전·릴리즈 노트·패키징 변경을 먼저 `main`에 커밋하고 전체 `build` workflow의 성공을 확인한다. 이후 `release/stable.json`에 `schema: 1`, 제품 `version`, `tag`, 정확한 40자리 `source_commit`, 성공한 빌드의 정수 `run_id`, `owner_approved: true`, 출시 범위 `scope`, 후속으로 남길 `deferred_checks` 목록을 기록해 별도 커밋한다. 이 파일의 변경만으로 소스 패키지를 다시 빌드하지 않는다.
+
+`publish-release.yml`은 지정한 소스 커밋을 체크아웃하고 해당 실행의 검증된 bundle을 받는다. `release/publish.py`는 필수 플랫폼 작업·출처·버전·빌드 번호·구성·릴리즈 노트·체크섬을 확인한 뒤 같은 파일을 업로드하고, 업로드된 초안을 내려받아 다시 검사한 후 정식 공개한다. 이미 존재하는 다른 소스의 태그·공개 자산을 덮어쓰지 않는다.
+
+1.1.0은 사용자 승인에 따라 `physical_nat`, `mixed_os_realtime`, `game_host_guest`를 후속 실사용 검증으로 남긴다. 원래 `release/readiness.json`의 `pending`과 근거는 그대로 보존한다. 해당 버전의 명시적인 출시 결정이 없으면 미검증 항목이 있는 정식 발행은 거부한다. 빌드·패키지 검증은 항상 필요하다.

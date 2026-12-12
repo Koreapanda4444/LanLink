@@ -41,7 +41,7 @@ jobs:
         presentation = False
         if os.environ['CHANGE_EVENT'] == 'push' and base and set(base) != {'0'}:
             files = subprocess.check_output(['git', 'diff', '--name-only', base, os.environ['CHANGE_HEAD']], text=True).splitlines()
-            exact = {'README.md', 'README.ko.md', 'apps/ui/design.hpp', 'src/core/localization.cpp', 'release/1.0.0.md', 'release/INSTALL.md', 'release/preview.json'}
+            exact = {'README.md', 'README.ko.md', 'apps/ui/design.hpp', 'src/core/localization.cpp', 'release/1.1.0.md', 'release/INSTALL.md', 'release/preview.json'}
             prefixes = ('assets/branding/', 'packaging/windows/languages/', 'docs/')
             presentation = bool(files) and all(p in exact or p.startswith(prefixes) for p in files)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
@@ -84,7 +84,7 @@ jobs:
         New-Item -ItemType Directory -Path $payload -Force | Out-Null
         Set-Content -LiteralPath (Join-Path $payload 'payload.txt') -Value 'Compiler preflight only'
         $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
-        & $iscc "/DPackageDir=$payload" /DAppVersion=1.0.0 "/DSourceCommit=$env:GITHUB_SHA" "/O$env:RUNNER_TEMP/setup-preflight-output" packaging/windows/LanLink.iss
+        & $iscc "/DPackageDir=$payload" "/DAppVersion=$((Get-Content vcpkg.json -Raw | ConvertFrom-Json).'version-string')" "/DSourceCommit=$env:GITHUB_SHA" "/O$env:RUNNER_TEMP/setup-preflight-output" packaging/windows/LanLink.iss
         if ($LASTEXITCODE -ne 0) { throw 'Setup script is incompatible with the installed compiler.' }
     - name: Checkout vcpkg baseline
       uses: actions/checkout@v5
@@ -175,7 +175,7 @@ jobs:
         if (-not (Test-Path $iscc)) { throw 'The runner must provide Inno Setup 6.' }
         $installer = Get-ChildItem "$env:RUNNER_TEMP/client-package" -Filter Install-LanLink.ps1 -Recurse | Select-Object -First 1
         $identity = Get-Content (Join-Path $installer.DirectoryName 'build-info.json') -Raw | ConvertFrom-Json
-        & $iscc "/DPackageDir=$($installer.DirectoryName)" /DAppVersion=1.0.0 "/DBuildNumber=$($identity.build_number)" "/DSourceCommit=$env:GITHUB_SHA" "/O$env:GITHUB_WORKSPACE/artifacts" packaging/windows/LanLink.iss
+        & $iscc "/DPackageDir=$($installer.DirectoryName)" "/DAppVersion=$($identity.version)" "/DBuildNumber=$($identity.build_number)" "/DSourceCommit=$env:GITHUB_SHA" "/O$env:GITHUB_WORKSPACE/artifacts" packaging/windows/LanLink.iss
         if ($LASTEXITCODE -ne 0) { throw 'EXE installer compilation failed.' }
     - name: Verify installer progress and maintenance
       if: runner.os == 'Windows' && steps.scope.outputs.presentation_only != 'true'
@@ -420,7 +420,7 @@ jobs:
         tar -xzf relay-package/*.tar.gz -C relay-runtime
         find relay-runtime -type f -name lanlink-relay -exec {} --version \;
   verify-release:
-    name: Verify 1.0.0 release packages
+    name: Verify 1.1.0 release packages
     needs:
     - build
     - relay-linux
@@ -455,42 +455,17 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         overwrite: true
-        name: LanLink-1.0.0-release
+        name: LanLink-1.1.0-release
         path: release-assets/*
         if-no-files-found: error
-  release:
-    name: Publish LanLink 1.0.0
-    needs: verify-release
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: lanlink-release-1.0.0
-      cancel-in-progress: false
-    permissions:
-      contents: write
-      actions: read
-    steps:
-    - uses: actions/checkout@v5
-    - uses: actions/download-artifact@v4
-      with:
-        name: LanLink-1.0.0-release
-        path: release-assets
-    - name: Publish verified release
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: python3 release/publish.py release-assets "$GITHUB_SHA"
 'on':
   push:
     paths-ignore:
     - README.md
     - README.ko.md
+    - release/stable.json
+    - .github/workflows/publish-release.yml
     - release/promote.json
     - .github/workflows/promote-release.yml
   pull_request: null
-  workflow_dispatch:
-    inputs:
-      publish_release:
-        description: Publish the verified release after explicit approval
-        type: boolean
-        default: false
+  workflow_dispatch: null

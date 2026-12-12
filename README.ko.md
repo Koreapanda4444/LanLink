@@ -24,7 +24,7 @@ LanLink는 Windows·Linux·macOS PC를 암호화된 가상 IPv4 네트워크로 
 
 ## 시작하기
 
-1. [릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 운영체제에 맞는 패키지를 받는다. Windows는 `LanLink-Setup-1.0.0-windows-x64.exe`로 설치한다.
+1. [릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 운영체제에 맞는 패키지를 받는다. Windows는 `LanLink-Setup-1.1.0-windows-x64.exe`로 설치한다.
 2. 앱의 **서버 → 서버 추가**에서 운영자가 알려 준 주소·포트를 저장하거나 `lanlink://` 초대를 연다.
 3. 서버 설정의 **기기** 탭에서 일회용 코드로 등록한 뒤 **연결**을 누른다. 자체 서명 인증서를 쓰는 서버는 운영자에게 별도로 확인한 SPKI SHA-256 공개키 지문을 등록한다.
 4. **네트워크** 메뉴에서 네트워크를 만들거나 ID·비밀번호·초대로 가입한다. 승인이 필요한 네트워크는 운영자의 승인을 기다린다.
@@ -32,7 +32,7 @@ LanLink는 Windows·Linux·macOS PC를 암호화된 가상 IPv4 네트워크로 
 
 설치 중에는 서버 주소나 인증 정보를 입력하지 않는다. 등록한 서버가 없어도 앱과 서비스는 실행되며, 사용자 데이터 위치는 자동으로 관리한다.
 
-현재 공식 배포는 **LanLink 1.0.0**, 태그는 **v1.0.0-preview.6**이다. `main`의 후속 수정은 새 릴리즈를 게시한 뒤 다운로드에 반영된다. 패키지의 소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다.
+공식 배포는 **[LanLink 1.1.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.1.0)**, 태그는 **v1.1.0**이다. 패키지의 소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다.
 
 | 구성 | 지원 기준 |
 |---|---|
@@ -45,7 +45,7 @@ Windows Setup은 같은 EXE에서 **수정·복구·제거**를 제공한다. �
 
 Linux·macOS 설치와 서비스 접근·제거는 [클라이언트 안내](docs/clients-posix.md)를 따른다. 클라이언트와 Relay는 경로·서비스가 분리되어 같은 Linux 호스트에 함께 설치할 수 있다.
 
-현재 `main`의 Setup은 제품 버전과 순서가 있는 빌드 번호를 비교한다. 새 빌드는 설치 옵션과 데이터를 유지하며 업데이트하고, 오래된 Setup의 수정·복구는 차단한다. 유지보수 파일이나 설치 정보가 손상되면 같은 빌드 또는 더 새로운 원본 Setup으로 복구한다. 이번 보완은 기존 공식 릴리즈 파일에는 아직 포함되지 않았다.
+1.1.0 Setup은 제품 버전과 순서가 있는 빌드 번호를 비교한다. 새 빌드는 설치 옵션과 데이터를 유지하며 업데이트하고, 오래된 Setup의 수정·복구는 차단한다. 유지보수 파일이나 설치 정보가 손상되면 같은 빌드 또는 더 새로운 원본 Setup으로 복구한다.
 
 Windows에서 창 닫기는 기본적으로 트레이 숨김이며 연결은 유지된다. 트레이의 **UI 종료**도 서비스나 연결을 종료하지 않는다. 연결 해제는 별도 명령이다. 일반 실행과 초대는 기존 창으로 전달한다. Windows 로그인 시 UI 실행, 서비스 자동 실행, 서비스 시작 시 서버 연결은 각각 설정한다.
 

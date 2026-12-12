@@ -2,7 +2,7 @@
 #error PackageDir must name the extracted client package
 #endif
 #ifndef AppVersion
-#define AppVersion "1.0.0"
+#error AppVersion must match the packaged product version
 #endif
 #ifndef SourceCommit
 #error SourceCommit must identify the packaged source

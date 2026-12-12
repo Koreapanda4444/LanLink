@@ -1,0 +1,41 @@
+name: Publish verified official release
+on:
+  push:
+    branches: [main]
+    paths: [release/stable.json]
+permissions:
+  contents: read
+concurrency:
+  group: lanlink-official-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+    - uses: actions/checkout@v5
+    - name: Read the explicit source build request
+      id: request
+      shell: python
+      run: |
+        import json, os, re, shutil
+        from pathlib import Path
+        request = json.loads(Path('release/stable.json').read_text())
+        commit = request.get('source_commit', '')
+        if not re.fullmatch(r'[0-9a-f]{40}', commit):
+            raise ValueError('A full source commit is required.')
+        shutil.copyfile('release/stable.json', Path(os.environ['RUNNER_TEMP']) / 'lanlink-release-request.json')
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+            output.write('source_commit=' + commit + '\n')
+    - uses: actions/checkout@v5
+      with:
+        ref: ${{ steps.request.outputs.source_commit }}
+        fetch-depth: 0
+    - name: Publish the requested verified source packages
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: python3 release/publish.py --request "$RUNNER_TEMP/lanlink-release-request.json"
