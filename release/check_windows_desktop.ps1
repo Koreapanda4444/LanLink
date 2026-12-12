@@ -28,7 +28,7 @@ public static class LanLinkWindowCheck {
 function Wait-Window {
     $deadline = (Get-Date).AddSeconds(20)
     do {
-        $window = [LanLinkWindowCheck]::FindWindow('LanLinkDesktopWindow', $null)
+        $window = [LanLinkWindowCheck]::FindWindow('LanLinkDesktopWindow', 'LanLink')
         if ($window -ne [IntPtr]::Zero -and [LanLinkWindowCheck]::IsWindowVisible($window)) { return $window }
         Start-Sleep -Milliseconds 100
     } while ((Get-Date) -lt $deadline)
@@ -39,7 +39,7 @@ function Launch-Again([string[]] $Arguments) {
     if (-not $again.WaitForExit(10000)) { $again.Kill(); throw 'Repeated launch did not hand off to the existing UI.' }
     if ($again.ExitCode -ne 0) { throw 'Repeated launch failed.' }
 }
-if ([LanLinkWindowCheck]::FindWindow('LanLinkDesktopWindow', $null) -ne [IntPtr]::Zero) { throw 'Unexpected pre-existing desktop.' }
+if ([LanLinkWindowCheck]::FindWindow('LanLinkDesktopWindow', 'LanLink') -ne [IntPtr]::Zero) { throw 'Unexpected pre-existing desktop.' }
 $process = Start-Process -FilePath $Executable -ArgumentList '--language en' -WindowStyle Normal -PassThru
 try {
     $window = Wait-Window
@@ -73,7 +73,7 @@ try {
     Launch-Again -Arguments @('--invite', $uri)
     if ((Wait-Window) -ne $window) { throw 'Invitation did not reach the existing window.' }
     $state = & $Cli server-list 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0 -or $state -match '(?m)^[0-9a-f]{40}\s' -or $state -notmatch '(?m)^selected: $') { throw 'Opening an invitation changed the service without consent.' }
+    if ($LASTEXITCODE -ne 0 -or $state -match '(?m)^[0-9a-f]{40}\s' -or $state -notmatch '(?m)^selected:[ \t]*\r?$') { throw 'Opening an invitation changed the service without consent.' }
     [LanLinkWindowCheck]::SendMessage($window, 0x111, [IntPtr]41004, [IntPtr]::Zero) | Out-Null
     if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 0) { throw 'UI exit failed.' }
     if ((Get-Service LanLink).Status -ne 'Running') { throw 'UI exit stopped the service.' }
