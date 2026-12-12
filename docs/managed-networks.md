@@ -5,8 +5,9 @@ managed policy. Managed mesh is default deny: matching allow rules permit a devi
 any matching deny wins. The same predicate guards relay delivery, candidate forwarding,
 direct QUIC authorization and packet decryption.
 
-Policies are bounded, stored transactionally in SQLite schema 7, and edited using a
-compare-and-swap revision. Every policy update advances the packet key epoch and peer
+Policies are bounded, stored transactionally in SQLite, and edited using a
+compare-and-swap revision. Policy storage was introduced in schema 7; the current
+Relay uses schema 9. Every policy update advances the packet key epoch and peer
 revision, invalidating prior direct sessions. An owner must be online to distribute the
 new network key. Older clients retain legacy networks, but receive revocation instead of
 managed peer states and cannot receive managed network keys or relay traffic.
@@ -51,7 +52,7 @@ explicit (member lease, approved private subnet, LAN interface) pairs. Filter re
 is transactional. The original forwarding flag is restored before filters are removed.
 LanLink does not enable forwarding on physical LAN interfaces: an administrator must
 already have configured those and the return route. This avoids enabling general LAN
-routing as a side effect, including after a service crash. Client routes have a 15-second
+routing as a side effect, including after a service crash. Windows client routes have a 15-second
 lifetime, renewed every five seconds while authorized.
 
 Only TCP, UDP and ordinary ICMP echo/error traffic can traverse the routed tunnel.
