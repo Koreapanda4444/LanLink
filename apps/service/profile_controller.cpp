@@ -26,12 +26,16 @@ void ProfileController::activate(Handler handler,std::uint64_t epoch){std::lock_
 void ProfileController::idle(protocol::ClientConfigurationState state,std::string error){std::lock_guard lock(handler_mutex_);handler_={};handler_epoch_=0;idle_state_=state;idle_error_=std::move(error);}
 protocol::ServerState ProfileController::server_request(const protocol::ServerRequest& q) {
     std::lock_guard lock(profiles_mutex_);const auto before=profiles_.state().connection_epoch;const auto was_managed=managed_;
+    const auto synchronize_epoch = [&] {
+        if(before!=profiles_.state().connection_epoch || (was_managed!=managed_ && !base_.relay_host.empty()))++epoch_;
+    };
     using A=protocol::ServerAction;
+    try {
     switch(q.action) {
     case A::list:break;
-    case A::save:result_id_=profiles_.save(q.profile,q.credential);managed_=true;break;
-    case A::remove:profiles_.erase(q.profile.id);if(result_id_==q.profile.id)result_id_.clear();managed_=true;break;
-    case A::connect:profiles_.select(q.profile.id);managed_=true;break;
+    case A::save:result_id_=profiles_.save(q.profile,q.credential);managed_=true;notice_.clear();break;
+    case A::remove:profiles_.erase(q.profile.id);if(result_id_==q.profile.id)result_id_.clear();if(pending_join_ && pending_join_->profile_id==q.profile.id)pending_join_.reset();managed_=true;notice_.clear();break;
+    case A::connect:profiles_.select(q.profile.id);pending_join_.reset();managed_=true;notice_.clear();break;
     case A::disconnect:profiles_.select("");pending_join_.reset();managed_=true;notice_.clear();break;
     case A::enroll:enroll_locked(q.profile.id,q.registration_code,q.device_label);managed_=true;break;
     case A::accept_invitation: {
@@ -40,7 +44,8 @@ protocol::ServerState ProfileController::server_request(const protocol::ServerRe
         for(const auto& p:state.profiles)if(p.host==invitation.server.host && p.port==invitation.server.port && p.public_key_pin==invitation.server.public_key_pin){id=p.id;break;}
         if(!state.selected_id.empty() && state.selected_id!=id && !q.approve_server_switch)throw std::runtime_error("Confirm the server switch before connecting");
         if(id.empty() && !invitation.server.public_key_pin.empty() && !q.trust_invitation_pin)throw std::runtime_error("Confirm the server public key fingerprint before connecting");
-        if(id.empty())id=profiles_.save(invitation.server);
+        pending_join_.reset();
+        if(id.empty()){id=profiles_.save(invitation.server);managed_=true;}
         if(!profiles_.get(id).profile.has_credential && !invitation.registration_code.empty())enroll_locked(id,invitation.registration_code,q.device_label.empty()?"Invited device":q.device_label);
         profiles_.select(id);managed_=true;result_id_=id;
         pending_join_.reset();
@@ -49,7 +54,11 @@ protocol::ServerState ProfileController::server_request(const protocol::ServerRe
         break;
     }
     }
-    if(before!=profiles_.state().connection_epoch || (was_managed!=managed_ && !base_.relay_host.empty()))++epoch_;
+    } catch (...) {
+        synchronize_epoch();
+        throw;
+    }
+    synchronize_epoch();
     auto s=profiles_.state();s.connection_epoch=epoch_.load();s.result_profile_id=result_id_;s.notice=notice_;return s;
 }
 void ProfileController::enroll_locked(std::string_view id,std::string_view code,std::string_view label) {

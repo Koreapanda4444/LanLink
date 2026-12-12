@@ -267,6 +267,8 @@ void run_runtime_impl(const lanlink::core::RuntimeConfig& config,
                 payload = protocol::encode_local_diagnostics(snapshot);
                 break;
             }
+            default:
+                throw std::invalid_argument("unsupported local command");
             }
             return protocol::LocalMessage{request.command, true, false,
                                           std::move(payload)};

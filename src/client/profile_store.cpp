@@ -2,8 +2,8 @@
 #include "lanlink/auth/access_secret.hpp"
 #include "lanlink/protocol/binary.hpp"
 #include "../auth/secret_store.hpp"
-#include <fstream>
 #include <limits>
+#include <optional>
 namespace lanlink::client {
 namespace {
 void put(protocol::BinaryWriter& w,std::string_view s){if(s.size()>128)throw std::invalid_argument("Invalid private profile field");w.put<std::uint16_t>(static_cast<std::uint16_t>(s.size()));w.append({reinterpret_cast<const std::byte*>(s.data()),s.size()});}
@@ -35,6 +35,7 @@ std::string ProfileStore::save(protocol::ServerProfile p,std::string_view creden
     protocol::validate_server_profile(p);
     if(p.id.empty())p.id=auth::random_access_code();
     auto next=profiles_;const auto previous=next.find(p.id);StoredProfile record{p,auth::random_access_code(),{}};
+    const auto old = previous == next.end() ? std::optional<StoredProfile>{} : previous->second;
     if(previous!=next.end()) {
         record=previous->second;
         if(record.profile.host!=p.host || record.profile.port!=p.port || record.profile.public_key_pin!=p.public_key_pin){record.identity=auth::random_access_code();record.credential.clear();}
@@ -52,6 +53,16 @@ std::string ProfileStore::save(protocol::ServerProfile p,std::string_view creden
         const auto epoch=epoch_+(changes_connection?1U:0U);
         persist(next,selected_,revision_+1,epoch);profiles_=std::move(next);++revision_;epoch_=epoch;
     }catch(...){if(!created.empty()){std::error_code ignored;std::filesystem::remove(created,ignored);}throw;}
+    if(old) {
+        const auto remove_retired = [&](const std::string& before,const std::string& after,const char* extension) {
+            if(!before.empty() && before!=after) {
+                std::error_code ignored;
+                std::filesystem::remove(directory_/p.id/(before+extension),ignored);
+            }
+        };
+        remove_retired(old->identity,record.identity,".identity");
+        remove_retired(old->credential,record.credential,".credential");
+    }
     return p.id;
 }
 void ProfileStore::save_device_credential(std::string_view id,std::string_view secret){static_cast<void>(save(get(id).profile,secret));}
