@@ -115,12 +115,34 @@ int run_cli(const int argc, wchar_t* argv[]) {
             if(action==L"server-list") {if(argc!=2)throw std::invalid_argument("server-list takes no arguments");}
             else if(action==L"server-add" || action==L"server-edit") {
                 const int offset=action==L"server-edit"?1:0;
-                if(argc!=5+offset && argc!=6+offset)throw std::invalid_argument("server-add NAME HOST PORT [SPKI_SHA256]; server-edit ID NAME HOST PORT [SPKI_SHA256]");
+                if(argc<5+offset)throw std::invalid_argument("server-add NAME HOST PORT [SPKI_SHA256]; server-edit ID NAME HOST PORT [SPKI_SHA256] [--same-server|--replace-server|--rotate-key --confirm-trust]");
                 q.action=protocol::ServerAction::save;if(offset)q.profile.id=value(2);
+                if(offset) {
+                    const auto current=protocol::decode_server_state(lanlink::transport::local_pipe_request({protocol::LocalCommand::server_profiles,false,false,protocol::encode_server_request({})}).payload);
+                    const auto found=std::find_if(current.profiles.begin(),current.profiles.end(),[&](const auto& p){return p.id==q.profile.id;});
+                    if(found==current.profiles.end())throw std::invalid_argument("Server profile not found");
+                    q.profile.public_key_pin=found->public_key_pin;q.expected_epoch=current.connection_epoch;
+                }
                 q.profile.name=value(2+offset);q.profile.host=value(3+offset);
                 const auto port=value(4+offset);std::size_t consumed=0;const auto number=std::stoul(port,&consumed);
                 if(consumed!=port.size() || number<1 || number>65535)throw std::invalid_argument("Invalid server port");q.profile.port=static_cast<std::uint16_t>(number);
-                if(argc==6+offset)q.profile.public_key_pin=value(5+offset);
+                int next=5+offset;
+                if(next<argc && !value(next).starts_with("--"))q.profile.public_key_pin=value(next++);
+                bool chosen=false,trust_confirmed=false;
+                for(;next<argc;++next) {
+                    if(!offset)throw std::invalid_argument("Change flags apply only to server-edit");
+                    const auto flag=value(next);
+                    if(flag=="--ca-trust"){q.profile.public_key_pin.clear();continue;}
+                    if(flag=="--confirm-trust"){trust_confirmed=true;continue;}
+                    if(chosen)throw std::invalid_argument("Choose one server change operation");
+                    if(flag=="--same-server")q.change=protocol::ServerChange::verified_move;
+                    else if(flag=="--replace-server")q.change=protocol::ServerChange::replace;
+                    else if(flag=="--rotate-key")q.change=protocol::ServerChange::trust_rotation;
+                    else throw std::invalid_argument("Unknown server change flag");
+                    chosen=true;
+                }
+                if(trust_confirmed && q.change!=protocol::ServerChange::trust_rotation)throw std::invalid_argument("--confirm-trust requires --rotate-key");
+                q.confirm_change=chosen && (q.change!=protocol::ServerChange::trust_rotation || trust_confirmed);
             } else if(action==L"server-connect" || action==L"server-delete") {
                 if(argc!=3)throw std::invalid_argument("server-connect/server-delete requires a profile ID");q.profile.id=value(2);q.action=action==L"server-connect"?protocol::ServerAction::connect:protocol::ServerAction::remove;
             } else if(action==L"server-disconnect") {if(argc!=2)throw std::invalid_argument("server-disconnect takes no arguments");q.action=protocol::ServerAction::disconnect;}

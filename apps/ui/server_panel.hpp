@@ -23,12 +23,12 @@ public:
     void add_server() {
         await_saved_=false;
         editing_.clear();name_.fill(0);host_.fill(0);pin_.fill(0);credential_.fill(0);code_.fill(0);
-        port_=4433;edit_=true;trust_=false;remove_=false;registration_tab_=false;error_.clear();
+        port_=4433;edit_=true;trust_=false;remove_=false;registration_tab_=false;change_kind_=1;confirm_change_=false;error_.clear();
     }
     void edit_server(const protocol::ServerProfile& p) {
         await_saved_=false;
         editing_=p.id;copy(name_,p.name);copy(host_,p.host);copy(pin_,p.public_key_pin);port_=p.port;
-        credential_.fill(0);code_.fill(0);trust_=p.public_key_pin.empty();remove_=false;error_.clear();edit_=true;registration_tab_=false;
+        credential_.fill(0);code_.fill(0);trust_=true;remove_=false;change_kind_=1;confirm_change_=false;error_.clear();edit_=true;registration_tab_=false;
     }
     void paste_invitation() { paste_=true; }
     void draw(NetworkModel& model,const NetworkSnapshot& state,core::UiLanguage language) {
@@ -81,7 +81,7 @@ public:
                     ImGui::PushID(p.id.c_str());
                     if(ImGui::Selectable(p.name.c_str(),editing_==p.id)) {
                         editing_=p.id;copy(name_,p.name);copy(host_,p.host);copy(pin_,p.public_key_pin);port_=p.port;
-                        credential_.fill(0);code_.fill(0);trust_=p.public_key_pin.empty();remove_=false;error_.clear();
+                        credential_.fill(0);code_.fill(0);trust_=true;remove_=false;change_kind_=1;confirm_change_=false;error_.clear();
                     }
                     ImGui::TextDisabled("%s",p.has_credential?t("Registered","등록됨"):t("Registration needed","기기 등록 필요"));
                     if(ImGui::IsItemHovered())ImGui::SetTooltip("%s:%u",p.host.c_str(),p.port);
@@ -126,7 +126,9 @@ public:
         bool settings_visible=true;
         if(ImGui::BeginPopupModal(settings_title.c_str(),&settings_visible,ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
             bool saved=false,registered=false;
+            const protocol::ServerProfile* original=nullptr;
             if(state.servers)for(const auto& p:state.servers->profiles)if(p.id==editing_) {
+                original=&p;
                 saved=credential_[0]==0 && p.name==name_.data() && p.host==host_.data() && p.port==port_ && p.public_key_pin==pin_.data();
                 registered=p.has_credential;
             }
@@ -138,22 +140,41 @@ public:
                         ImGui::TableSetupColumn("host",ImGuiTableColumnFlags_WidthStretch);ImGui::TableSetupColumn("port",ImGuiTableColumnFlags_WidthFixed,90);
                         ImGui::TableNextRow();ImGui::TableNextColumn();
                         ImGui::TextUnformatted(t("Host / IP","호스트 / IP"));ImGui::SetNextItemWidth(-1);
-                        ImGui::InputText("##host",host_.data(),host_.size());
+                        if(ImGui::InputText("##host",host_.data(),host_.size()))confirm_change_=false;
                         ImGui::TableNextColumn();ImGui::TextUnformatted(t("Port","포트"));ImGui::SetNextItemWidth(-1);
-                        ImGui::InputInt("##port",&port_,0,0);ImGui::EndTable();
+                        if(ImGui::InputInt("##port",&port_,0,0))confirm_change_=false;ImGui::EndTable();
                     }
                     ImGui::TextUnformatted(t("Certificate fingerprint (optional)","인증서 지문 (선택)"));
-                    ImGui::SetNextItemWidth(-1);ImGui::InputText("##pin",pin_.data(),pin_.size());
-                    ImGui::TextWrapped("%s",t("Verify the fingerprint with the operator. Changing the address or fingerprint resets device registration.","운영자에게 지문을 확인하세요. 주소나 지문을 바꾸면 기기 등록이 초기화됩니다."));
+                    ImGui::SetNextItemWidth(-1);
+                    if(ImGui::InputText("##pin",pin_.data(),pin_.size())){trust_=original && original->public_key_pin==pin_.data();confirm_change_=false;change_kind_=pin_[0]?2:0;}
+                    ImGui::TextWrapped("%s",t("A certificate renewed with the same public key needs no profile change. Verify a new key independently with the operator.","같은 공개키로 인증서만 갱신했다면 프로필 변경이 필요하지 않습니다. 새 공개키는 운영자에게 별도로 확인하세요."));
                     if(pin_[0])ImGui::Checkbox(t("I verified this server fingerprint","서버 공개키 지문을 확인했습니다"),&trust_);
+                    const bool key_changed=original && original->public_key_pin!=pin_.data();
+                    const bool endpoint_changed=original && (original->host!=host_.data() || original->port!=port_ || key_changed);
+                    if(endpoint_changed) {
+                        ImGui::SeparatorText(t("Server change","서버 변경 방식"));
+                        ImGui::BeginDisabled(key_changed);
+                        if(ImGui::RadioButton(t("Verify the same server and keep registration","동일 서버 확인 후 기기 등록 유지"),change_kind_==1)){change_kind_=1;confirm_change_=false;}
+                        ImGui::EndDisabled();
+                        ImGui::BeginDisabled(!key_changed || !pin_[0]);
+                        if(ImGui::RadioButton(t("Update the same server's trusted public key","동일 서버의 신뢰 공개키 갱신"),change_kind_==2)){change_kind_=2;confirm_change_=false;}
+                        ImGui::EndDisabled();
+                        if(ImGui::RadioButton(t("Replace with another server and register anew","다른 서버로 교체하고 새 기기로 등록"),change_kind_==0)){change_kind_=0;confirm_change_=false;}
+                        ImGui::TextWrapped("%s",change_kind_==0?t("A new local identity is required. Existing memberships and ownership remain on the old server.","새 기기로 등록해야 합니다. 기존 서버의 네트워크 가입 상태와 소유권은 그대로 남습니다."):
+                            t("The new endpoint must pass certificate, host and public-key checks before saved device files are reused.","새 주소의 인증서·호스트·공개키 검증을 통과해야 기존 기기 파일을 유지합니다."));
+                        ImGui::Checkbox(change_kind_==2?t("The operator confirmed this is the same server's new key","같은 서버의 새 공개키임을 운영자에게 확인했습니다"):
+                            change_kind_==0?t("I understand that registration is required","재등록이 필요함을 확인했습니다"):t("Verify the new address before preserving registration","새 주소 검증 후 등록 정보를 유지합니다"),&confirm_change_);
+                    }
                     if(ImGui::CollapsingHeader(t("Existing individual credential (optional)","기존 개별 인증 정보 (선택)"))) {
                         ImGui::SetNextItemWidth(-1);ImGui::InputText("##individualcredential",credential_.data(),credential_.size(),ImGuiInputTextFlags_Password);
                         ImGui::TextWrapped("%s",t("Leave blank to keep a saved credential. Never enter the operator's master token.","비워 두면 저장된 인증 정보가 유지됩니다. 운영자의 관리용 토큰을 입력하지 마세요."));
                     }
-                    ImGui::BeginDisabled(state.busy || !name_[0] || !host_[0] || port_<1 || port_>65535 || (pin_[0] && !trust_));
+                    ImGui::BeginDisabled(state.busy || unavailable || !name_[0] || !host_[0] || port_<1 || port_>65535 || (pin_[0] && !trust_) ||
+                        (endpoint_changed && (!confirm_change_ || (change_kind_==1 && key_changed) || (change_kind_==2 && (!key_changed || !pin_[0])))));
                     if(design::button(t("Save server","서버 저장"),ImVec2(0,34),true))safely([&]{
                         protocol::ServerRequest r;r.action=protocol::ServerAction::save;
                         r.profile={editing_,name_.data(),host_.data(),static_cast<std::uint16_t>(port_),pin_.data()};r.credential=credential_.data();
+                        if(endpoint_changed){r.change=static_cast<protocol::ServerChange>(change_kind_);r.confirm_change=confirm_change_;}
                         protocol::validate_server_profile(r.profile);saved_generation_=state.server_operation_generation;await_saved_=true;
                         send(r);credential_.fill(0);
                     });
@@ -236,6 +257,8 @@ private:
     std::uint64_t saved_generation_=0;
     bool await_saved_=false,registration_tab_=false;
     int port_=4433;
+    int change_kind_=1;
+    bool confirm_change_=false;
     bool legacy_=false,edit_=false,review_=false,trust_=false,switch_=false,remove_=false,manager_=false,paste_=false;
 };
 }

@@ -32,6 +32,7 @@ private:
     std::optional<PendingJoin> pending_join_;
     std::string notice_,result_id_,active_id_;
     void enroll_locked(std::string_view id,std::string_view code,std::string_view label);
+    std::string save_locked(const protocol::ServerRequest& request);
     std::atomic<std::uint64_t> epoch_{1};
     Handler handler_;
     std::uint64_t handler_epoch_=0;

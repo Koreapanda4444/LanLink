@@ -1,5 +1,6 @@
 #include "profile_controller.hpp"
 #include "lanlink/transport/device_registration.hpp"
+#include "lanlink/transport/tls.hpp"
 #include "lanlink/protocol/binary.hpp"
 #include <openssl/crypto.h>
 #include <algorithm>
@@ -38,7 +39,7 @@ protocol::ServerState ProfileController::server_request(const protocol::ServerRe
     try {
     switch(q.action) {
     case A::list:break;
-    case A::save:result_id_=profiles_.save(q.profile,q.credential);managed_=true;notice_.clear();break;
+    case A::save:result_id_=save_locked(q);managed_=true;break;
     case A::remove:profiles_.erase(q.profile.id);if(active_id_==q.profile.id)active_id_.clear();if(result_id_==q.profile.id)result_id_.clear();if(pending_join_ && pending_join_->profile_id==q.profile.id)pending_join_.reset();managed_=true;notice_.clear();break;
     case A::connect:profiles_.select(q.profile.id);active_id_=q.profile.id;pending_join_.reset();managed_=true;notice_.clear();break;
     case A::disconnect:profiles_.select("");active_id_.clear();pending_join_.reset();managed_=true;notice_.clear();break;
@@ -89,6 +90,41 @@ void ProfileController::enroll_locked(std::string_view id,std::string_view code,
     auto secret=transport::register_device(options,identity,code,label,stopping);
     try {profiles_.save_device_credential(id,secret);}catch(...){OPENSSL_cleanse(secret.data(),secret.size());throw;}
     OPENSSL_cleanse(secret.data(),secret.size());notice_="Device registered";
+}
+std::string ProfileController::save_locked(const protocol::ServerRequest& q) {
+    protocol::validate_server_profile(q.profile);
+    bool retain=false,changed=false;
+    if(!q.profile.id.empty()) {
+        const auto old=profiles_.get(q.profile.id).profile;
+        changed=old.host!=q.profile.host || old.port!=q.profile.port || old.public_key_pin!=q.profile.public_key_pin;
+        if(changed) {
+            if(q.expected_epoch!=epoch_ || !q.confirm_change)throw std::runtime_error("Review and confirm how this server change affects device registration before saving");
+            if(q.change==protocol::ServerChange::verified_move) {
+                if(old.public_key_pin!=q.profile.public_key_pin)throw std::runtime_error("A public key change needs a separate trust update or a new server registration");
+                std::atomic_bool stopping=false;
+                auto expected=old.public_key_pin;
+                if(expected.empty()) {
+                    auto current=transport::TlsChannel::connect(old.host,old.port,std::chrono::seconds(3),stopping);
+                    expected=current->verified_public_key_pin();current->stop();
+                }
+                auto candidate=transport::TlsChannel::connect(q.profile.host,q.profile.port,std::chrono::seconds(3),stopping,old.public_key_pin);
+                const auto actual=candidate->verified_public_key_pin();candidate->stop();
+                if(actual!=expected)throw std::runtime_error("The new address does not present the same server public key. No saved identity or credential was changed.");
+                retain=true;
+            } else if(q.change==protocol::ServerChange::trust_rotation) {
+                if(q.profile.public_key_pin.empty() || old.public_key_pin==q.profile.public_key_pin)
+                    throw std::runtime_error("Enter and independently verify the same server's new public key before updating trust");
+                std::atomic_bool stopping=false;
+                auto candidate=transport::TlsChannel::connect(q.profile.host,q.profile.port,std::chrono::seconds(3),stopping,q.profile.public_key_pin);
+                candidate->stop();retain=true;
+            }
+        }
+    }
+    const auto id=profiles_.save(q.profile,q.credential,retain);
+    if(changed)pending_join_.reset();
+    notice_=!changed?std::string{}:retain?"Server identity verified. Device registration was preserved.":
+        "A new local device identity will be used. Register it with the new server. Existing server memberships and ownership were not deleted.";
+    return id;
 }
 void ProfileController::join_pending(transport::QuicRelayClient& client) {
     if(!client.authenticated())return;

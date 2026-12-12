@@ -323,6 +323,7 @@ public:
         }catch(...){return 0;}
     }
 
+    std::string peer_pin() const { return public_key_fingerprint(SSL_get0_peer_certificate(ssl_.get())); }
     void configure_client(const std::string& host,const std::string& pin) {
         if(!pin.empty() && (pin.size()!=64 || pin.find_first_not_of("0123456789abcdef")!=pin.npos))throw std::invalid_argument("Invalid server public key fingerprint");
         host_=host;pin_=pin;
@@ -505,6 +506,7 @@ void TlsChannel::run(const FrameHandler& on_frame,
 void TlsChannel::stop() noexcept { impl_->stop(); }
 bool TlsChannel::finished() const noexcept { return impl_->finished_.load(); }
 TlsTrafficCounters TlsChannel::traffic() const noexcept { return impl_->traffic(); }
+std::string TlsChannel::verified_public_key_pin() const { return impl_->peer_pin(); }
 
 std::shared_ptr<TlsChannel> TlsChannel::connect(
     const std::string& host, const std::uint16_t port,

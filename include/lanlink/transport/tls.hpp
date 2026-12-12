@@ -46,6 +46,7 @@ public:
     void stop() noexcept;
     [[nodiscard]] bool finished() const noexcept;
     [[nodiscard]] TlsTrafficCounters traffic() const noexcept;
+    [[nodiscard]] std::string verified_public_key_pin() const;
 
 private:
     class Impl;
