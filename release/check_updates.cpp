@@ -8,6 +8,12 @@
 #include <stdexcept>
 #include <thread>
 #include <tuple>
+#ifndef _WIN32
+#include "signal_guard.hpp"
+#include <cerrno>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 using namespace lanlink;
 using Json = nlohmann::json;
 namespace {
@@ -15,6 +21,34 @@ void expect(bool ok, const char* message) {
     if (!ok)
         throw std::runtime_error(message);
 }
+#ifndef _WIN32
+void check_closed_socket_signal() {
+    const auto child = fork();
+    expect(child >= 0, "closed-socket check could not start");
+    if (child == 0) {
+        signal(SIGPIPE, SIG_DFL);
+        sigset_t unblocked;
+        sigemptyset(&unblocked);
+        pthread_sigmask(SIG_SETMASK, &unblocked, nullptr);
+        int descriptors[2];
+        if (pipe(descriptors) != 0)
+            _exit(2);
+        close(descriptors[0]);
+        {
+            const update::detail::SignalGuard signals;
+            if (write(descriptors[1], "x", 1) != -1 || errno != EPIPE)
+                _exit(3);
+        }
+        close(descriptors[1]);
+        sigset_t restored;
+        pthread_sigmask(SIG_SETMASK, nullptr, &restored);
+        _exit(sigismember(&restored, SIGPIPE) == 0 ? 0 : 4);
+    }
+    int status = 0;
+    expect(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0,
+           "closed update socket terminated the process or changed its signal mask");
+}
+#endif
 std::pair<Json, Json> fixture(const std::string& version, std::uint64_t build) {
     const std::string source(40, 'a'), hash(64, 'b');
     const auto tag = "v" + version;
@@ -68,6 +102,9 @@ int main(int argc, char** argv) {
                                                                                                        : 0;
     }
     try {
+#ifndef _WIN32
+        check_closed_socket_signal();
+#endif
         expect(!update::automatic_due(false, 0, 100000), "disabled automatic check ran");
         expect(update::automatic_due(true, 0, 100000), "first automatic check did not run");
         expect(!update::automatic_due(true, 100000, 186399) && update::automatic_due(true, 100000, 186400),
@@ -165,7 +202,7 @@ int main(int argc, char** argv) {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
         std::cout
-            << "Updates: semantic/build ordering, provenance, platform assets, failures, redirects and nonblocking shutdown passed\n";
+            << "Updates: semantic/build ordering, provenance, platform assets, failures, redirects, closed sockets and nonblocking shutdown passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

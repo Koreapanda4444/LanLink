@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <winhttp.h>
 #else
+#include "signal_guard.hpp"
 #include <openssl/ssl.h>
 #include <sys/select.h>
 #endif
@@ -101,6 +102,7 @@ Response request(const Url& url, bool asset) {
     }
     return result;
 #else
+    const detail::SignalGuard signals;
     using Context = std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)>;
     using Bio = std::unique_ptr<BIO, decltype(&BIO_free_all)>;
     Context context(SSL_CTX_new(TLS_client_method()), SSL_CTX_free);
