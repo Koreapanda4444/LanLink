@@ -54,7 +54,7 @@ void DesktopView::begin_update_check() {
         return;
     preferences_.last_update_check = now_seconds();
     try {
-        save_preferences(preferences_);
+        save_update_preferences(preferences_);
     } catch (const std::exception& error) {
         update_error_ = error.what();
     }
@@ -71,7 +71,7 @@ void DesktopView::poll_updates() {
         preferences_.notified_update = result.version;
         update_notice_ = true;
         try {
-            save_preferences(preferences_);
+            save_update_preferences(preferences_);
         } catch (const std::exception& error) {
             update_error_ = error.what();
         }
@@ -117,7 +117,7 @@ void DesktopView::render_updates() {
     if (ImGui::Checkbox(tr("Automatically check for updates"), &automatic)) {
         preferences_.automatic_updates = automatic;
         try {
-            save_preferences(preferences_);
+            save_update_preferences(preferences_);
         } catch (const std::exception& error) {
             update_error_ = error.what();
         }

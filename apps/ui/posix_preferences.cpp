@@ -46,4 +46,6 @@ void save_preferences(const Preferences& value) {
         std::filesystem::rename(temporary,target);
     }catch(...){std::filesystem::remove(temporary);throw;}
 }
+void save_update_preferences(const Preferences& value){save_preferences(value);}
+
 }

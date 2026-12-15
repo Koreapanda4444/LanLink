@@ -32,7 +32,7 @@ void DesktopView::render_settings(const NetworkSnapshot& state) {
         }
         const auto& installed=updates_.installed();ImGui::Text("LanLink %s  /  %s %llu",installed.version.c_str(),tr("Build"),static_cast<unsigned long long>(installed.build));
         bool automatic_updates=preferences_.automatic_updates;
-        if(ImGui::Checkbox(tr("Automatically check for updates"),&automatic_updates))attempt([&]{preferences_.automatic_updates=automatic_updates;save_preferences(preferences_);});
+        if(ImGui::Checkbox(tr("Automatically check for updates"),&automatic_updates))attempt([&]{preferences_.automatic_updates=automatic_updates;save_update_preferences(preferences_);});
         if(design::button(tr("Check for updates"))){updates_open_=true;begin_update_check();ImGui::CloseCurrentPopup();}
         if (design::button(tr("Diagnostics"))) {
             diagnostics_open_ = true;

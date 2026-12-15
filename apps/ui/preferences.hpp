@@ -13,4 +13,5 @@ struct Preferences {
 };
 [[nodiscard]] Preferences load_preferences();
 void save_preferences(const Preferences& preferences);
+void save_update_preferences(const Preferences& preferences);
 }
