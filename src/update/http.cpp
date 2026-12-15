@@ -129,8 +129,10 @@ Response request(const Url& url, bool asset) {
     BIO_set_nbio(bio.get(), 1);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
     const auto retry = [&] {
-        if (!BIO_should_retry(bio.get()) || std::chrono::steady_clock::now() > deadline)
+        if (std::chrono::steady_clock::now() > deadline)
             throw std::runtime_error("GitHub HTTPS request timed out.");
+        if (!BIO_should_retry(bio.get()))
+            throw std::runtime_error("GitHub HTTPS request failed.");
         int fd = -1;
         BIO_get_fd(bio.get(), &fd);
         if (fd < 0 || fd >= FD_SETSIZE)

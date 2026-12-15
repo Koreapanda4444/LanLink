@@ -58,7 +58,15 @@ std::pair<Json, Json> fixture(const std::string& version, std::uint64_t build) {
     return {release, manifest};
 }
 } // namespace
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--online") {
+        const auto result = update::check(update::installed_build());
+        std::cout << "Official GitHub update status=" << static_cast<int>(result.status)
+                  << " latest=" << result.version << " build=" << result.build
+                  << " download=" << result.download_url << " error=" << result.error << '\n';
+        return result.status == update::Status::failed || result.status == update::Status::unavailable ? 2
+                                                                                                       : 0;
+    }
     try {
         expect(!update::automatic_due(false, 0, 100000), "disabled automatic check ran");
         expect(update::automatic_due(true, 0, 100000), "first automatic check did not run");

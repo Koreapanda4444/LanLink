@@ -153,6 +153,16 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw 'Device name check failed.' }
         & build/Release/lanlink_update_check.exe
         if ($LASTEXITCODE -ne 0) { throw 'Official update check failed.' }
+    - name: Probe official GitHub update lookup (Linux)
+      if: runner.os == 'Linux' && steps.scope.outputs.presentation_only != 'true'
+      continue-on-error: true
+      run: build/lanlink_update_check --online
+    - name: Probe official GitHub update lookup (Windows)
+      if: runner.os == 'Windows' && steps.scope.outputs.presentation_only != 'true'
+      continue-on-error: true
+      run: |
+        & build/Release/lanlink_update_check.exe --online
+        if ($LASTEXITCODE -ne 0) { throw 'Official GitHub probe unavailable; deterministic checks remain required.' }
     - name: Package Linux desktop client
       if: runner.os == 'Linux'
       run: cmake --build build --target lanlink_client_archive
