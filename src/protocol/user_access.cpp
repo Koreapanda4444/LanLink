@@ -1,11 +1,12 @@
 #include "lanlink/protocol/user_access.hpp"
 #include "lanlink/protocol/binary.hpp"
+#include "lanlink/protocol/device_name.hpp"
 #include <stdexcept>
 
 namespace lanlink::protocol {
 namespace {
 void action(AccessAction a) {
-    if (a < AccessAction::account_create || a > AccessAction::network_create_protected)
+    if (a < AccessAction::account_create || a > AccessAction::member_directory)
         throw std::invalid_argument("unknown access action");
 }
 void string(BinaryWriter& w, const std::string& s, std::size_t limit) {
@@ -22,6 +23,7 @@ std::string string(BinaryReader& r, std::size_t limit) {
 }
 std::vector<std::byte> encode_access_request(const AccessRequest& x) {
     action(x.action);
+    if(x.action==AccessAction::device_rename)validate_device_name(x.text);
     BinaryWriter w;
     w.put<std::uint8_t>(1); w.put<std::uint8_t>(static_cast<std::uint8_t>(x.action));
     w.append(x.network_id); w.append(x.device_id);
@@ -46,16 +48,18 @@ AccessRequest decode_access_request(std::span<const std::byte> payload) {
 }
 std::vector<std::byte> encode_access_result(const AccessResult& x) {
     action(x.action);
-    if (!is_known_network_result_code(x.code) || x.devices.size() > 64)
+    if (!is_known_network_result_code(x.code) || x.devices.size() > (x.action>=AccessAction::device_name ? 1024U : 64U))
         throw std::invalid_argument("invalid access result");
     BinaryWriter w; w.put<std::uint8_t>(1);
     w.put<std::uint8_t>(static_cast<std::uint8_t>(x.action));
     w.put<std::uint16_t>(static_cast<std::uint16_t>(x.code));
     w.append(x.account_id); w.append(x.network_id);
     string(w, x.text, 128); string(w, x.secret, 512);
-    w.put<std::uint8_t>(static_cast<std::uint8_t>(x.devices.size()));
+    if(x.action>=AccessAction::device_name)w.put<std::uint16_t>(static_cast<std::uint16_t>(x.devices.size()));
+    else w.put<std::uint8_t>(static_cast<std::uint8_t>(x.devices.size()));
     for (const auto& d : x.devices) {
         w.append(d.device_id); string(w, d.label, 128); w.put<std::uint8_t>(d.revoked ? 1 : 0);
+        if(x.action>=AccessAction::device_name){if(!d.label.empty())validate_device_name(d.label);w.put<std::uint32_t>(d.ipv4_address);w.put<std::uint8_t>(d.online?1:0);w.put<std::uint8_t>(d.pending?1:0);}
     }
     return std::move(w).finish();
 }
@@ -66,13 +70,15 @@ AccessResult decode_access_result(std::span<const std::byte> payload) {
     x.code = static_cast<NetworkResultCode>(r.get<std::uint16_t>());
     x.account_id = r.array<32>(); x.network_id = r.array<16>();
     x.text = string(r, 128); x.secret = string(r, 512);
-    const auto count = r.get<std::uint8_t>();
-    if (count > 64) throw std::invalid_argument("too many account devices");
+    const auto count = x.action>=AccessAction::device_name ? r.get<std::uint16_t>() : r.get<std::uint8_t>();
+    if (count > (x.action>=AccessAction::device_name ? 1024 : 64)) throw std::invalid_argument("too many account devices");
     for (unsigned i = 0; i < count; ++i) {
         AccountDevice d; d.device_id = r.array<32>(); d.label = string(r, 128);
         const auto flag = r.get<std::uint8_t>();
         if (flag > 1) throw std::invalid_argument("invalid device state");
-        d.revoked = flag != 0; x.devices.push_back(std::move(d));
+        d.revoked = flag != 0;
+        if(x.action>=AccessAction::device_name){d.ipv4_address=r.get<std::uint32_t>();const auto online=r.get<std::uint8_t>(),pending=r.get<std::uint8_t>();if(online>1 || pending>1)throw std::invalid_argument("invalid member display state");d.online=online!=0;d.pending=pending!=0;}
+        x.devices.push_back(std::move(d));
     }
     r.finish(); static_cast<void>(encode_access_result(x)); return x;
 }

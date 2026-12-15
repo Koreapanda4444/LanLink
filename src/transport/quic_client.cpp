@@ -303,14 +303,15 @@ public:
     }
     [[nodiscard]] protocol::AccessResult access_request(const protocol::AccessRequest& request,
         const std::chrono::milliseconds timeout) {
-        const auto required=(request.action>=protocol::AccessAction::invite_issue && request.action<=protocol::AccessAction::invite_revoke) ? protocol::Capability::invitation_codes :
+        const auto required=request.action>=protocol::AccessAction::device_name ? protocol::Capability::device_names :
+                (request.action>=protocol::AccessAction::invite_issue && request.action<=protocol::AccessAction::invite_revoke) ? protocol::Capability::invitation_codes :
                 request.action>=protocol::AccessAction::password_set ? protocol::Capability::password_networks : protocol::Capability::user_accounts;
         if (!await_capability(required,timeout))
             throw std::runtime_error("This relay does not support the requested access feature.");
         const auto frame=request_control(protocol::MessageType::user_access_request,
             protocol::encode_access_request(request),protocol::NetworkOperation::list,timeout);
         const auto result=protocol::decode_access_result(frame.payload);
-        if (result.action!=request.action) throw std::runtime_error("access response action mismatch");
+        if (result.action!=request.action || (request.action==protocol::AccessAction::member_directory && result.network_id!=request.network_id)) throw std::runtime_error("access response action mismatch");
         return result;
     }
 

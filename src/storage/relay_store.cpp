@@ -1,5 +1,6 @@
 #include "lanlink/storage/relay_store.hpp"
 #include "sqlite.hpp"
+#include "lanlink/protocol/device_name.hpp"
 
 #include <sqlite3.h>
 
@@ -836,6 +837,21 @@ public:
     std::optional<bool> server_device_revoked(const auth::DeviceId& device)const{std::lock_guard lock(mutex_);Statement q(database_,"SELECT revoked FROM server_devices WHERE device_id=?;");q.bind_blob(1,device.data(),device.size());if(!q.step_row())return std::nullopt;return q.column_integer(0)!=0;}
     void revoke_server_device(const auth::DeviceId& device){require_device_id(device);std::lock_guard lock(mutex_);Statement q(database_,"UPDATE server_devices SET revoked=1 WHERE device_id=?;");q.bind_blob(1,device.data(),device.size());q.step_done();}
     std::vector<protocol::AccountDevice> server_devices()const{std::lock_guard lock(mutex_);Statement q(database_,"SELECT device_id,label,revoked FROM server_devices ORDER BY registered_ms,device_id LIMIT 4096;");std::vector<protocol::AccountDevice> out;while(q.step_row())out.push_back({q.column_blob<32>(0),q.column_text(1),q.column_integer(2)!=0});return out;}
+    std::string device_label(const auth::DeviceId& device) const {
+        require_device_id(device);std::lock_guard lock(mutex_);
+        Statement q(database_,"SELECT label FROM server_devices WHERE device_id=? UNION ALL SELECT label FROM account_devices WHERE device_id=? LIMIT 1;");
+        q.bind_blob(1,device.data(),device.size());q.bind_blob(2,device.data(),device.size());
+        if(!q.step_row())return {};const auto label=q.column_text(0);
+        try{protocol::validate_device_name(label);return label;}catch(const std::invalid_argument&){return {};}
+    }
+    bool rename_device(const auth::DeviceId& device,std::string_view label) {
+        require_device_id(device);protocol::validate_device_name(label);
+        std::lock_guard lock(mutex_);Transaction tx(database_,true);bool updated=false;
+        for(const auto* sql:{"UPDATE server_devices SET label=? WHERE device_id=? AND revoked=0;","UPDATE account_devices SET label=? WHERE device_id=? AND revoked=0;"}) {
+            Statement q(database_,sql);q.bind_text(1,label);q.bind_blob(2,device.data(),device.size());q.step_done();updated=updated || sqlite3_changes(database_)>0;
+        }
+        tx.commit();return updated;
+    }
     [[nodiscard]] bool device_revoked(const auth::DeviceId& device) const {
         std::lock_guard lock(mutex_);
         Statement q(database_, "SELECT revoked FROM account_devices WHERE device_id=? UNION ALL SELECT revoked FROM server_devices WHERE device_id=?;");
@@ -1502,5 +1518,8 @@ std::string format_virtual_ipv4(const VirtualIpv4Address address) {
            std::to_string((address >> 8U) & 0xffU) + "." +
            std::to_string(address & 0xffU);
 }
+
+std::string RelayStore::device_label(const auth::DeviceId& device)const{return impl_->device_label(device);}
+bool RelayStore::rename_device(const auth::DeviceId& device,std::string_view label){return impl_->rename_device(device,label);}
 
 }

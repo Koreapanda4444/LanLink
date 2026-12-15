@@ -178,6 +178,8 @@ public:
     std::optional<bool> server_device_revoked(const auth::DeviceId& device) const;
     void revoke_server_device(const auth::DeviceId& device);
     std::vector<protocol::AccountDevice> server_devices() const;
+    [[nodiscard]] std::string device_label(const auth::DeviceId& device) const;
+    bool rename_device(const auth::DeviceId& device, std::string_view label);
 
     void issue_invite_link(const NetworkId& network, const auth::DeviceId& digest,
         std::int64_t now_ms, std::int64_t expires_ms, std::uint16_t max_uses);

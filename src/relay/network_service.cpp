@@ -358,6 +358,25 @@ protocol::AccessResult NetworkService::access_request(const auth::DeviceId& acto
     }};
     if (!device_allowed(actor)) { result.code=protocol::NetworkResultCode::permission_denied; return result; }
     store_.record_device(actor,now_ms);
+    if(request.action==protocol::AccessAction::device_name || request.action==protocol::AccessAction::device_rename) {
+        if(request.action==protocol::AccessAction::device_rename && !store_.rename_device(actor,request.text))result.code=protocol::NetworkResultCode::not_found;
+        result.text=store_.device_label(actor);return result;
+    }
+    if(request.action==protocol::AccessAction::member_directory) {
+        result.network_id=request.network_id;
+        const auto network=store_.find_network(request.network_id);
+        if(!network){result.code=protocol::NetworkResultCode::not_found;return result;}
+        if(!store_.find_virtual_ipv4_lease(request.network_id,actor)) {result.code=protocol::NetworkResultCode::not_member;return result;}
+        const auto append=[&](const auth::DeviceId& device,bool pending) {
+            if(result.devices.size()>=1024)return;
+            protocol::AccountDevice display;display.device_id=device;display.label=store_.device_label(device);
+            if(const auto lease=store_.find_virtual_ipv4_lease(request.network_id,device))display.ipv4_address=lease->address;
+            display.online=active_keys_.contains(device);display.pending=pending;result.devices.push_back(std::move(display));
+        };
+        for(const auto& member:store_.list_members(request.network_id))append(member.device_id,false);
+        if(can_manage_network(request.network_id,actor))for(const auto& pending:store_.list_join_requests_for_network(request.network_id))append(pending.device_id,true);
+        return result;
+    }
     if (request.action==protocol::AccessAction::device_revoke) {
         const auto account=store_.account_for_device(actor);
         const auto target=store_.account_for_device(request.device_id);

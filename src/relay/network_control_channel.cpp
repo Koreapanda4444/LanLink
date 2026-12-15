@@ -235,7 +235,8 @@ ControlDispatch NetworkControlChannel::handle_authenticated(
         }
         if (request.type == protocol::MessageType::user_access_request) {
             const auto access=protocol::decode_access_request(request.payload);
-            const auto required=(access.action>=protocol::AccessAction::invite_issue && access.action<=protocol::AccessAction::invite_revoke) ? protocol::Capability::invitation_codes :
+            const auto required=access.action>=protocol::AccessAction::device_name ? protocol::Capability::device_names :
+                (access.action>=protocol::AccessAction::invite_issue && access.action<=protocol::AccessAction::invite_revoke) ? protocol::Capability::invitation_codes :
                 access.action>=protocol::AccessAction::password_set ? protocol::Capability::password_networks : protocol::Capability::user_accounts;
             if (!capabilities(actor).supports(required)) return {error_response(request.request_id), {}};
             std::vector<RoutedPeerStateChange> changes;
