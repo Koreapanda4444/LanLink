@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       presentation_only: ${{ steps.scope.outputs.presentation_only }}
+      version: ${{ steps.scope.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -36,16 +37,19 @@ jobs:
         CHANGE_HEAD: ${{ github.sha }}
         CHANGE_EVENT: ${{ github.event_name }}
       run: |
-        import os, subprocess
+        import json, os, subprocess
+        from pathlib import Path
+        version = json.loads(Path("vcpkg.json").read_text())["version-string"]
         base = os.environ.get('CHANGE_BASE', '')
         presentation = False
         if os.environ['CHANGE_EVENT'] == 'push' and base and set(base) != {'0'}:
             files = subprocess.check_output(['git', 'diff', '--name-only', base, os.environ['CHANGE_HEAD']], text=True).splitlines()
-            exact = {'README.md', 'README.ko.md', 'apps/ui/design.hpp', 'src/core/localization.cpp', 'release/1.1.0.md', 'release/INSTALL.md', 'release/preview.json'}
+            exact = {'README.md', 'README.ko.md', 'apps/ui/design.hpp', 'src/core/localization.cpp', f'release/{version}.md', 'release/INSTALL.md', 'release/preview.json'}
             prefixes = ('assets/branding/', 'packaging/windows/languages/', 'docs/')
             presentation = bool(files) and all(p in exact or p.startswith(prefixes) for p in files)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write('presentation_only=' + str(presentation).lower() + '\n')
+            output.write('version=' + version + '\n')
         print('UI/text update: execution checks skipped.' if presentation else 'Execution checks enabled.')
     - name: Validate Windows installer script syntax
       if: runner.os == 'Windows' && steps.scope.outputs.presentation_only != 'true'
@@ -445,7 +449,7 @@ jobs:
         tar -xzf relay-package/*.tar.gz -C relay-runtime
         find relay-runtime -type f -name lanlink-relay -exec {} --version \;
   verify-release:
-    name: Verify 1.1.0 release packages
+    name: Verify ${{ needs.build.outputs.version }} release packages
     needs:
     - build
     - relay-linux
@@ -480,7 +484,7 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         overwrite: true
-        name: LanLink-1.1.0-release
+        name: LanLink-${{ needs.build.outputs.version }}-release
         path: release-assets/*
         if-no-files-found: error
 'on':

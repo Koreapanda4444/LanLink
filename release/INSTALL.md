@@ -1,8 +1,8 @@
 # LanLink 설치
 
-패키지는 [LanLink 1.1.0 정식 릴리즈](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.1.0)에서 받는다. 태그는 `v1.1.0`이며 기존 1.0.0 태그와 자산은 보존한다. 받은 패키지의 제품 버전·빌드 번호·소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다. 전체 패키지를 사용하고 프로그램 일부 DLL/so만 교체하지 않는다.
+이 안내는 LanLink 1.2.0 패키지를 기준으로 한다. 공식 배포 파일은 [최신 정식 릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 공개된 버전을 확인한 뒤 받는다. 1.2.0 정식 발행 전에는 기존 공식 배포가 1.1.0이며, 기존 태그와 공개 자산은 보존한다. 받은 패키지의 제품 버전·빌드 번호·소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다. 전체 패키지를 사용하고 프로그램 일부 DLL/so만 교체하지 않는다.
 
-1.1.0은 설치 빌드 판별·손상 복구·프로필 복구·Windows 트레이 보완을 포함한다. 물리 NAT·혼합 OS 실시간 통신·게임 실사용 검증은 후속으로 남아 있으며, 출시 결정이 해당 검증의 통과를 뜻하지 않는다.
+1.2.0은 기기 이름 관리와 공식 업데이트 확인을 추가하며, 기존 설치 빌드 판별·손상 복구·프로필 복구·Windows 트레이 동작을 유지한다. 물리 NAT·혼합 OS 실시간 통신·게임 실사용 검증은 후속으로 남아 있다.
 
 설치 후 앱에서 서버를 등록하고 운영자의 일회용 코드로 기기를 승인받은 뒤 연결한다. 서버 접속과 네트워크 가입 권한은 별개다. 새로 설치한 앱의 서버 미등록 표시는 정상 상태다. 자세한 흐름은 저장소의 `docs/server-onboarding.md`를 따른다.
 
@@ -10,11 +10,11 @@
 
 | 파일 | 용도 |
 | --- | --- |
-| `LanLink-Setup-1.1.0-windows-x64.exe` | Windows 설치 프로그램 |
-| `LanLink-1.1.0-windows-x64.zip` | Windows 수동 설치 패키지 |
-| `LanLink-relay-1.1.0-linux-x86_64.tar.gz` | Linux x64 릴레이 서버 |
-| `LanLink-1.1.0-linux-x64.tar.gz` | Ubuntu 24.04 x64 데스크톱 클라이언트 |
-| `LanLink-1.1.0-macos-arm64.zip` | macOS 14 이상 Apple Silicon 클라이언트 |
+| `LanLink-Setup-1.2.0-windows-x64.exe` | Windows 설치 프로그램 |
+| `LanLink-1.2.0-windows-x64.zip` | Windows 수동 설치 패키지 |
+| `LanLink-relay-1.2.0-linux-x86_64.tar.gz` | Linux x64 릴레이 서버 |
+| `LanLink-1.2.0-linux-x64.tar.gz` | Ubuntu 24.04 x64 데스크톱 클라이언트 |
+| `LanLink-1.2.0-macos-arm64.zip` | macOS 14 이상 Apple Silicon 클라이언트 |
 
 `SHA256SUMS`에서 받은 파일의 해시를 확인한다. PowerShell에서는 `Get-FileHash 파일이름 -Algorithm SHA256`, Linux에서는 `sha256sum --check SHA256SUMS --ignore-missing`을 사용한다. `release-manifest.json`은 해당 빌드의 소스 커밋과 패키지 정보를 담는다.
 
@@ -127,10 +127,10 @@ Actions 패키지로 설치한 빌드가 현재 공식 배포보다 새롭다면
 무인 설치/유지관리 예:
 
 ```powershell
-.\LanLink-Setup-1.1.0-windows-x64.exe /VERYSILENT /MODE=install
-.\LanLink-Setup-1.1.0-windows-x64.exe /VERYSILENT /MODE=modify /Cli=0 /StartMenu=1 /Desktop=1
-.\LanLink-Setup-1.1.0-windows-x64.exe /VERYSILENT /MODE=repair
-.\LanLink-Setup-1.1.0-windows-x64.exe /VERYSILENT /MODE=uninstall
+.\LanLink-Setup-1.2.0-windows-x64.exe /VERYSILENT /MODE=install
+.\LanLink-Setup-1.2.0-windows-x64.exe /VERYSILENT /MODE=modify /Cli=0 /StartMenu=1 /Desktop=1
+.\LanLink-Setup-1.2.0-windows-x64.exe /VERYSILENT /MODE=repair
+.\LanLink-Setup-1.2.0-windows-x64.exe /VERYSILENT /MODE=uninstall
 # 데이터를 삭제할 때만 /RemoveData=1 추가
 ```
 

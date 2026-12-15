@@ -32,7 +32,7 @@ Run your own Relay or join a server operated by someone you trust. LanLink does 
 
 Installation does not ask for server addresses or authentication details. The app and service can start without a saved server. User data locations are managed automatically.
 
-The official release is **[LanLink 1.1.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.1.0)**, tagged **v1.1.0**. Check `build-info.json` and `release-manifest.json` for a package's source commit.
+Current source version is **1.2.0**. The latest published release is **[LanLink 1.1.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.1.0)**, tagged **v1.1.0**. Check `build-info.json` and `release-manifest.json` for a package's source commit.
 
 | Component | Supported baseline |
 |---|---|
@@ -43,7 +43,7 @@ The official release is **[LanLink 1.1.0](https://github.com/Koreapanda4444/LanL
 
 The Windows Setup EXE also provides **Modify**, **Repair** and **Uninstall**. Modify changes the optional CLI and shortcuts. Repair and ordinary reinstallation preserve settings, server profiles and device credentials. Uninstall keeps user data by default; deletion requires an explicit choice.
 
-LanLink 1.1.0 compares product version and an ordered build number before maintenance. A newer Setup updates the installed options and data; an older Setup cannot repair over a newer installation. If installation records or cached maintenance files are damaged, use the matching or newer original Setup and choose Repair.
+Setup compares product version and an ordered build number before maintenance. A newer Setup updates the installed options and data; an older Setup cannot repair over a newer installation. If installation records or cached maintenance files are damaged, use the matching or newer original Setup and choose Repair.
 
 For Linux and macOS installation, service access and removal, see the [native client guide](docs/clients-posix.md). The client and Relay use separate paths and services and can coexist on a Linux host.
 
@@ -69,9 +69,9 @@ On Windows, closing the window keeps it in the tray by default. The tray shows c
 
 Profile errors leave local service control available. Use **Profile recovery** to reload, restore the last valid backup or explicitly reset the profile index; device files and the original index are retained. Verified moves to the same server preserve registration. Public-key rotation needs separate trust confirmation; replacing a server needs fresh registration. Pinned servers use verified QUIC first, TLS fallback when UDP is unavailable, and QUIC recovery probes.
 
-## Changes after 1.1.0
+## New in 1.2.0
 
-Current `main` adds editable device names and network-scoped member labels, plus **Tools → Check for updates** using official GitHub Releases. Names default to the computer name; older Relays keep ID-based display. Automatic update checks default to once per 24 hours and can be disabled; downloads open the official platform package without automatic installation. These source changes are not included in the existing 1.1.0 downloads. See [device names and updates](docs/device-names-and-updates.md).
+Current `main` is version **1.2.0**, adding editable device names and network-scoped member labels, plus **Tools → Check for updates** using official GitHub Releases. Names default to the computer name; older Relays keep ID-based display. Automatic update checks default to once per 24 hours and can be disabled; downloads open the official platform package without automatic installation. These source changes are not included in the existing 1.1.0 downloads. See [device names and updates](docs/device-names-and-updates.md).
 
 ## Building
 
