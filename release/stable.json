@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "version": "1.1.0",
-  "tag": "v1.1.0",
-  "source_commit": "52e3a916f5dd1a16f4abe8a29097cd1c9b23d2ce",
-  "run_id": 48977006137,
+  "version": "1.2.0",
+  "tag": "v1.2.0",
+  "source_commit": "85f78d278e10a00984041d2ef2d1b3a34fdad1f7",
+  "run_id": 49575664474,
   "owner_approved": true,
-  "scope": "Release the completed LanLink 1.1.0 implementation after native build, installation, recovery, connection and package validation. Physical NAT, mixed-OS real-time communication and game host/guest acceptance remain follow-up real-use checks.",
+  "scope": "Publish LanLink 1.2.0 device naming and official update checks from verified build 232 after all seven native build, installation, recovery, connection and package jobs passed. Physical NAT, mixed-OS real-time communication and game host/guest acceptance remain deferred real-use checks.",
   "deferred_checks": [
     "physical_nat",
     "mixed_os_realtime",
