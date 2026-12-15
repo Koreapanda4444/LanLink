@@ -137,7 +137,8 @@ Release inspect(const Installed& installed, const std::string& latest_json, cons
         const std::string expected_system = platform == "windows" ? "Windows"
                                             : platform == "macos" ? "Darwin"
                                                                   : "Linux";
-        require(build.at("system") == expected_system && build.at("architecture") == architecture,
+        require(build.at("system") == expected_system &&
+                    build.at("architecture").get<std::string>() == architecture,
                 "Release package platform metadata does not match the download.");
         if (build.contains("source_clean"))
             require(build.at("source_clean") == true, "Release package was built from modified sources.");

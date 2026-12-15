@@ -84,7 +84,12 @@ Response request(const Url& url, bool asset) {
                                  location.data(), &size, WINHTTP_NO_HEADER_INDEX))
             throw std::runtime_error("GitHub redirect unavailable.");
         location.resize(wcslen(location.c_str()));
-        result.location.assign(location.begin(), location.end());
+        result.location.reserve(location.size());
+        for (const auto character : location) {
+            if (character < 0x21 || character > 0x7e)
+                throw std::runtime_error("Invalid GitHub redirect characters.");
+            result.location.push_back(static_cast<char>(character));
+        }
         return result;
     }
     std::array<char, 4096> bytes{};
