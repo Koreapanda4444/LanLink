@@ -69,6 +69,10 @@ On Windows, closing the window keeps it in the tray by default. The tray shows c
 
 Profile errors leave local service control available. Use **Profile recovery** to reload, restore the last valid backup or explicitly reset the profile index; device files and the original index are retained. Verified moves to the same server preserve registration. Public-key rotation needs separate trust confirmation; replacing a server needs fresh registration. Pinned servers use verified QUIC first, TLS fallback when UDP is unavailable, and QUIC recovery probes.
 
+## Changes after 1.1.0
+
+Current `main` adds editable device names and network-scoped member labels, plus **Tools → Check for updates** using official GitHub Releases. Names default to the computer name; older Relays keep ID-based display. Automatic update checks default to once per 24 hours and can be disabled; downloads open the official platform package without automatic installation. These source changes are not included in the existing 1.1.0 downloads. See [device names and updates](docs/device-names-and-updates.md).
+
 ## Building
 
 Use a C++20 compiler, CMake 3.24 or later, and vcpkg matching the baseline in `vcpkg.json`.
