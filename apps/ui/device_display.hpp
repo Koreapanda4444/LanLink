@@ -3,6 +3,7 @@
 #include "format.hpp"
 #include "lanlink/protocol/device_name.hpp"
 #include <imgui.h>
+#include <algorithm>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -70,10 +71,14 @@ inline std::string device_display_name(const NetworkSnapshot& state, const proto
 inline void device_tooltip(const NetworkSnapshot& state, const protocol::NetworkId& network,
                            const auth::DeviceId& id) {
     ImGui::BeginTooltip();
+    const auto width = (std::max)(120.f, (std::min)(ImGui::GetMainViewport()->WorkSize.x - 24.f,
+                                                 ImGui::GetFontSize() * 28.f));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
     ImGui::TextUnformatted(device_display_name(state, network, id).c_str());
     if (const auto* d = member_display(state, network, id); d && d->ipv4_address)
         ImGui::TextUnformatted(format_ipv4(d->ipv4_address).c_str());
     ImGui::TextUnformatted(hex_id(id).c_str());
+    ImGui::PopTextWrapPos();
     ImGui::EndTooltip();
 }
 inline bool clipped_member(const std::string& text, const char* id, bool selected = false,
@@ -85,5 +90,36 @@ inline bool clipped_member(const std::string& text, const char* id, bool selecte
     ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), position,
                                         ImGui::GetColorU32(ImGuiCol_Text), text.c_str(), nullptr, 0, &clip);
     return clicked;
+}
+// Device labels are rendered as data; ImGui must not interpret embedded ## as IDs.
+inline bool member_combo(const char* id, const std::string& text) {
+    const auto position = ImGui::GetCursorScreenPos();
+    const auto width = ImGui::CalcItemWidth();
+    auto* draw = ImGui::GetWindowDrawList();
+    const auto padding = ImGui::GetStyle().FramePadding;
+    const bool opened = ImGui::BeginCombo(id, "");
+    const ImVec2 text_position(position.x + padding.x, position.y + padding.y);
+    const ImVec4 clip(text_position.x, text_position.y, position.x + width - ImGui::GetFrameHeight(),
+                      text_position.y + ImGui::GetTextLineHeight());
+    draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), text_position, ImGui::GetColorU32(ImGuiCol_Text),
+                  text.c_str(), nullptr, 0, &clip);
+    return opened;
+}
+inline bool member_checkbox(const std::string& text, const char* id, bool* value) {
+    bool changed = ImGui::Checkbox(id, value);
+    ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+    const auto position = ImGui::GetCursorScreenPos();
+    const auto width = ImGui::GetContentRegionAvail().x;
+    ImGui::Dummy(ImVec2(width, ImGui::GetFrameHeight()));
+    if (ImGui::IsItemClicked()) {
+        *value = !*value;
+        changed = true;
+    }
+    const ImVec2 text_position(position.x, position.y + ImGui::GetStyle().FramePadding.y);
+    const ImVec4 clip(text_position.x, text_position.y, text_position.x + width,
+                      text_position.y + ImGui::GetTextLineHeight());
+    ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), text_position,
+                                        ImGui::GetColorU32(ImGuiCol_Text), text.c_str(), nullptr, 0, &clip);
+    return changed;
 }
 } // namespace lanlink::ui

@@ -50,7 +50,7 @@ struct ManagementPanel::View {
                                                   : subject.group;
     }
     void subject_combo(const char* id, PolicySubject& subject) const {
-        if (ImGui::BeginCombo(id, subject_label(subject).c_str())) {
+        if (member_combo(id, subject_label(subject))) {
             if (ImGui::Selectable(tr("All members"), subject == PolicySubject{}))
                 subject = {};
             for (const auto& group : std::vector<std::string>{"members"})
@@ -130,13 +130,15 @@ void ManagementPanel::render_topology(const View& view, bool& show_local) {
                     "Select hubs. Two spokes cannot communicate, even with an allow rule or an offline hub."));
             for (const auto& d : view.devices) {
                 bool hub = std::find(draft_.hubs.begin(), draft_.hubs.end(), d) != draft_.hubs.end();
-                if (ImGui::Checkbox((view.device_label(d)+"###hub-"+hex_id(d)).c_str(), &hub)) {
+                if (member_checkbox(view.device_label(d), ("##hub-" + hex_id(d)).c_str(), &hub)) {
                     if (hub)
                         draft_.hubs.push_back(d);
                     else
                         std::erase(draft_.hubs, d);
                     dirty_ = true;
                 }
+                if (ImGui::IsItemHovered())
+                    device_tooltip(view.state, view.selected.network_id, d);
             }
         }
         ImGui::EndDisabled();
@@ -336,6 +338,8 @@ void ManagementPanel::render_gateways(const View& view, NetworkModel& model) {
             auto& g = draft_.gateways[i];
             ImGui::PushID(static_cast<int>(i));
             ImGui::TextUnformatted(view.device_label(g.device).c_str());
+            if (ImGui::IsItemHovered())
+                device_tooltip(view.state, view.selected.network_id, g.device);
             ImGui::SameLine();
             bool approved = g.approved;
             if (ImGui::Checkbox(view.tr("Approved"), &approved)) {
@@ -372,12 +376,13 @@ void ManagementPanel::render_gateways(const View& view, NetworkModel& model) {
             ImGui::PopID();
         }
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo(view.tr("Gateway"), route_gateway_ == auth::DeviceId{}
+        if (member_combo(view.tr("Gateway"), route_gateway_ == auth::DeviceId{}
                                                       ? view.tr("Select approved gateway")
                                                       : view.device_label(route_gateway_).c_str())) {
             for (const auto& g : draft_.gateways)
                 if (g.approved &&
-                    ImGui::Selectable((view.device_label(g.device)+"###gateway-"+hex_id(g.device)).c_str(), route_gateway_ == g.device))
+                    clipped_member(view.device_label(g.device), ("##gateway-" + hex_id(g.device)).c_str(),
+                                   route_gateway_ == g.device))
                     route_gateway_ = g.device;
             ImGui::EndCombo();
         }

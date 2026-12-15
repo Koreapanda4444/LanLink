@@ -841,7 +841,9 @@ public:
         require_device_id(device);std::lock_guard lock(mutex_);
         Statement q(database_,"SELECT label FROM server_devices WHERE device_id=? UNION ALL SELECT label FROM account_devices WHERE device_id=? LIMIT 1;");
         q.bind_blob(1,device.data(),device.size());q.bind_blob(2,device.data(),device.size());
-        if(!q.step_row())return {};const auto label=q.column_text(0);
+        if (!q.step_row())
+            return {};
+        const auto label = q.column_text(0);
         try{protocol::validate_device_name(label);return label;}catch(const std::invalid_argument&){return {};}
     }
     bool rename_device(const auth::DeviceId& device,std::string_view label) {

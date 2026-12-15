@@ -70,7 +70,7 @@ AccessResult decode_access_result(std::span<const std::byte> payload) {
     x.code = static_cast<NetworkResultCode>(r.get<std::uint16_t>());
     x.account_id = r.array<32>(); x.network_id = r.array<16>();
     x.text = string(r, 128); x.secret = string(r, 512);
-    const auto count = x.action>=AccessAction::device_name ? r.get<std::uint16_t>() : r.get<std::uint8_t>();
+    const std::size_t count = x.action>=AccessAction::device_name ? r.get<std::uint16_t>() : r.get<std::uint8_t>();
     if (count > (x.action>=AccessAction::device_name ? 1024 : 64)) throw std::invalid_argument("too many account devices");
     for (unsigned i = 0; i < count; ++i) {
         AccountDevice d; d.device_id = r.array<32>(); d.label = string(r, 128);
