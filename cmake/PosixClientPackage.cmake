@@ -22,7 +22,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND LANLINK_BUILD_DESKTOP)
         DESTINATION . RENAME INSTALL.md COMPONENT portable-client)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/release/${PROJECT_VERSION}.md"
         DESTINATION . RENAME RELEASE-NOTES.md COMPONENT portable-client)
-    foreach(dependency msquic openssl sqlite3 imgui sdl3 libpng zlib)
+    foreach(dependency nlohmann-json msquic openssl sqlite3 imgui sdl3 libpng zlib)
         install(FILES "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/${dependency}/copyright"
             DESTINATION licenses RENAME "${dependency}.txt" COMPONENT portable-client)
     endforeach()
@@ -57,7 +57,7 @@ if(APPLE AND LANLINK_BUILD_DESKTOP)
         DESTINATION . RENAME INSTALL.md COMPONENT portable-client)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/release/${PROJECT_VERSION}.md"
         DESTINATION . RENAME RELEASE-NOTES.md COMPONENT portable-client)
-    foreach(dependency msquic openssl sqlite3 imgui sdl3 libpng zlib)
+    foreach(dependency nlohmann-json msquic openssl sqlite3 imgui sdl3 libpng zlib)
         install(FILES "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/${dependency}/copyright"
             DESTINATION licenses RENAME "${dependency}.txt" COMPONENT portable-client)
     endforeach()

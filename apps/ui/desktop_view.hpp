@@ -1,5 +1,6 @@
 #pragma once
 #include "network_model.hpp"
+#include "update_model.hpp"
 #include "management_panel.hpp"
 #include "server_panel.hpp"
 #include "preferences.hpp"
@@ -46,6 +47,9 @@ class DesktopView {
     static std::string ipv4(std::uint32_t address);
 
   private:
+    void begin_update_check();
+    void poll_updates();
+    void render_updates();
     void apply_snapshot(const NetworkSnapshot& state, std::chrono::steady_clock::time_point now);
     void render_workspace(const NetworkSnapshot& state, std::chrono::steady_clock::time_point now);
     void render_network(const NetworkSnapshot& state, const protocol::NetworkSummary* selected,
@@ -53,6 +57,9 @@ class DesktopView {
     void render_settings(const NetworkSnapshot& state);
     void render_diagnostics(const NetworkSnapshot& state);
     void render_network_dialogs(const NetworkSnapshot& state);
+    UpdateModel updates_;
+    bool updates_open_=false,update_started_=false,update_notice_=false;
+    std::string update_error_;
     ServerPanel servers_;
     std::string preferred_server_;
     std::uint64_t server_epoch_ = 0;
@@ -77,6 +84,7 @@ class DesktopView {
     std::string invitation_link_, invitation_code_;
     std::optional<lanlink::protocol::AccessResult> account_;
     std::array<char, 129> account_name_{};
+    std::array<char, 129> device_name_input_{};
     std::array<char, 41> enrollment_input_{};
     std::string enrollment_code_;
     std::array<char, 65> device_id_{};

@@ -31,7 +31,7 @@ REQUIRED = {
         "bin/lanlink-ui-cli.exe", "bin/wintun.dll", "bin/msquic.dll",
         "Install-LanLink.ps1", "Uninstall-LanLink.ps1", "ClientSetup.psm1",
         "SetupClient.ps1", "package-version.txt", "licenses/Wintun.txt", "licenses/msquic.txt",
-        "licenses/openssl.txt", "licenses/sqlite3.txt", "licenses/imgui.txt"},
+        "licenses/openssl.txt", "licenses/sqlite3.txt", "licenses/imgui.txt", "licenses/nlohmann-json.txt"},
     "relay": COMMON | {"bin/lanlink-relay", "install-relay.sh", "setup-relay.py", "uninstall-relay.sh",
         "lanlink-relay.service", "relay-version.txt", "bin/lanlink-directory-sign",
         "self-hosting/generate.py", "self-hosting/state.py", "self-hosting/common.py",
@@ -204,7 +204,7 @@ def inspect_native_package(path, commit):
     architecture = metadata["architecture"]
     required = {"build-info.json", "INSTALL.md", "SERVER-SETUP.md", "RELEASE-NOTES.md", "client_setup.py", "install-client.py", "uninstall-client.py",
                 "bin/lanlink-service", "bin/lanlink-ui-cli"}
-    required |= {f"licenses/{name}.txt" for name in ("msquic", "openssl", "sqlite3", "imgui", "sdl3", "libpng", "zlib")}
+    required |= {f"licenses/{name}.txt" for name in ("msquic", "openssl", "sqlite3", "imgui", "sdl3", "libpng", "zlib", "nlohmann-json")}
     if metadata["system"] == "Linux":
         require(architecture == "x64" and Path(path).name == f"LanLink-{VERSION}-linux-x64.tar.gz",
                 "native Linux architecture or filename mismatch")

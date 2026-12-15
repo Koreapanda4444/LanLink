@@ -30,6 +30,9 @@ struct NetworkSnapshot {
     std::string message;
     std::string error;
     std::string service_error;
+    std::string device_name, device_name_error;
+    std::optional<protocol::AccessResult> member_directory;
+    bool device_names_supported = true;
     bool service_online = false;
     bool busy = false;
     std::optional<protocol::LocalDiagnostics> diagnostics;

@@ -13,7 +13,8 @@
       "platform": "windows"
     },
     "openssl",
-    "sqlite3"
+    "sqlite3",
+    "nlohmann-json"
   ],
   "default-features": [
     "network-runtime"

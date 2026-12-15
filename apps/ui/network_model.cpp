@@ -17,6 +17,10 @@ bool background_request(const protocol::LocalMessage& request) {
     case C::network_management:
         return protocol::decode_management_request(request.payload).action ==
                protocol::ManagementAction::inspect;
+    case C::user_access: {
+        const auto action=protocol::decode_access_request(request.payload).action;
+        return action==protocol::AccessAction::device_name || action==protocol::AccessAction::member_directory;
+    }
     case C::routing_options:
         return request.payload.empty();
     case C::list:
@@ -73,10 +77,14 @@ void NetworkModel::submit(const protocol::LocalCommand command, std::vector<std:
         return;
     if (command == protocol::LocalCommand::network_management)
         state_.management_supported = true;
+    if(command==protocol::LocalCommand::user_access && protocol::decode_access_request(payload).action>=protocol::AccessAction::device_name && !state_.device_names_supported)return;
     const protocol::LocalMessage incoming{command, false, false, payload};
     if (background_request(incoming)) {
         for (auto& request : pending_) {
-            if (request.command == command && background_request(request)) {
+            if (request.command == command && background_request(request) &&
+                (command!=protocol::LocalCommand::user_access ||
+                 (protocol::decode_access_request(request.payload).action==protocol::decode_access_request(payload).action &&
+                  protocol::decode_access_request(request.payload).network_id==protocol::decode_access_request(payload).network_id))) {
                 request.payload = std::move(payload);
                 request.epoch = state_.servers ? state_.servers->connection_epoch : 0;
                 return;
@@ -129,6 +137,7 @@ void NetworkModel::apply_response(const protocol::LocalMessage& request,
             state_.games.reset();
             state_.management.reset();
             state_.access.reset();
+            state_.device_name.clear();state_.device_name_error.clear();state_.member_directory.reset();state_.device_names_supported=true;
             state_.diagnostics.reset();
             state_.activity = {};
             state_.last_operation.reset();
@@ -169,6 +178,7 @@ void NetworkModel::apply_response(const protocol::LocalMessage& request,
             state_.management_supported = true;
             state_.networks.clear();
         }
+        if(diagnostics.authenticated && (!state_.diagnostics || !state_.diagnostics->authenticated))state_.device_names_supported=true;
         state_.diagnostics = std::move(diagnostics);
         ++state_.diagnostics_generation;
         mark_service_online_locked();
@@ -223,6 +233,15 @@ void NetworkModel::apply_response(const protocol::LocalMessage& request,
         std::lock_guard lock(mutex_);
         const bool successful = result.code == protocol::NetworkResultCode::success ||
                                 result.code == protocol::NetworkResultCode::pending_approval;
+        if(result.action>=protocol::AccessAction::device_name) {
+            if(successful) {
+                state_.device_name_error.clear();
+                if(result.action==protocol::AccessAction::member_directory)state_.member_directory=std::move(result);
+                else state_.device_name=result.text;
+                if(result.action==protocol::AccessAction::device_rename){state_.message="Device name saved.";state_.error.clear();}
+            } else state_.device_name_error=std::string(protocol::network_result_code_name(result.code));
+            return;
+        }
         const bool creates = result.action == protocol::AccessAction::network_create_protected;
         const bool joins = result.action == protocol::AccessAction::password_join ||
                            result.action == protocol::AccessAction::invite_redeem;
@@ -267,6 +286,11 @@ void NetworkModel::apply_response(const protocol::LocalMessage& request,
 
 void NetworkModel::record_failure(const protocol::LocalMessage& request, const std::exception& error) {
     std::lock_guard lock(mutex_);
+    if(request.command==protocol::LocalCommand::user_access && protocol::decode_access_request(request.payload).action>=protocol::AccessAction::device_name) {
+        state_.device_name_error=error.what();const std::string_view message=error.what();
+        if(message.find("support")!=message.npos || message.find("unknown access")!=message.npos)state_.device_names_supported=false;
+        return;
+    }
     const bool server_probe =
         request.command == protocol::LocalCommand::server_profiles &&
         protocol::decode_server_request(request.payload).action == protocol::ServerAction::list;

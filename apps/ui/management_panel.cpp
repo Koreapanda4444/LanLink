@@ -1,6 +1,7 @@
 #include "management_panel.hpp"
 #include "design.hpp"
 #include "format.hpp"
+#include "device_display.hpp"
 #include <imgui.h>
 #include <algorithm>
 #include <ctime>
@@ -35,14 +36,13 @@ struct ManagementPanel::View {
         return core::localized_text(language, text).data();
     }
     std::string device_label(const auth::DeviceId& device) const {
-        std::string label = hex_id(device).substr(0, 12);
-        if (device == own)
-            label = std::string(tr("This device")) + " / " + label;
-        else if (peers)
-            for (const auto& peer : peers->peers)
-                if (peer.device_id == device)
-                    label = format_ipv4(peer.ipv4_address) + " / " + label;
-        return label;
+        auto label=device_display_name(state,selected.network_id,device);
+        if(device==own)label+=" ("+std::string(tr("This device"))+")";
+        std::uint32_t address=0;
+        if(const auto* entry=member_display(state,selected.network_id,device))address=entry->ipv4_address;
+        if(!address && peers){if(device==own)address=peers->own_address;else for(const auto& peer:peers->peers)if(peer.device_id==device)address=peer.ipv4_address;}
+        if(address)label+=" / "+format_ipv4(address);
+        return label+" / "+hex_id(device).substr(0,10);
     }
     std::string subject_label(const PolicySubject& subject) const {
         return subject.device != auth::DeviceId{} ? device_label(subject.device)
@@ -59,9 +59,12 @@ struct ManagementPanel::View {
             for (const auto& group : draft.groups)
                 if (ImGui::Selectable(group.c_str(), subject.group == group))
                     subject = {{}, group};
-            for (const auto& device : devices)
-                if (ImGui::Selectable(device_label(device).c_str(), subject.device == device))
-                    subject = {device, {}};
+            for (const auto& device : devices) {
+                ImGui::PushID(hex_id(device).c_str());
+                if(clipped_member(device_label(device),"##subject-device",subject.device==device))subject={device,{}};
+                if(ImGui::IsItemHovered())device_tooltip(state,selected.network_id,device);
+                ImGui::PopID();
+            }
             ImGui::EndCombo();
         }
     }
@@ -127,7 +130,7 @@ void ManagementPanel::render_topology(const View& view, bool& show_local) {
                     "Select hubs. Two spokes cannot communicate, even with an allow rule or an offline hub."));
             for (const auto& d : view.devices) {
                 bool hub = std::find(draft_.hubs.begin(), draft_.hubs.end(), d) != draft_.hubs.end();
-                if (ImGui::Checkbox(view.device_label(d).c_str(), &hub)) {
+                if (ImGui::Checkbox((view.device_label(d)+"###hub-"+hex_id(d)).c_str(), &hub)) {
                     if (hub)
                         draft_.hubs.push_back(d);
                     else
@@ -260,6 +263,7 @@ void ManagementPanel::render_members(const View& view) {
             ImGui::PushID(hex_id(d).c_str());
             ImGui::Separator();
             ImGui::TextUnformatted(view.device_label(d).c_str());
+            if(ImGui::IsItemHovered())device_tooltip(view.state,view.selected.network_id,d);
             auto role = policy_role(draft_, d);
             std::string group(policy_group(draft_, d));
             bool changed = false;
@@ -373,7 +377,7 @@ void ManagementPanel::render_gateways(const View& view, NetworkModel& model) {
                                                       : view.device_label(route_gateway_).c_str())) {
             for (const auto& g : draft_.gateways)
                 if (g.approved &&
-                    ImGui::Selectable(view.device_label(g.device).c_str(), route_gateway_ == g.device))
+                    ImGui::Selectable((view.device_label(g.device)+"###gateway-"+hex_id(g.device)).c_str(), route_gateway_ == g.device))
                     route_gateway_ = g.device;
             ImGui::EndCombo();
         }
@@ -407,6 +411,7 @@ void ManagementPanel::render_audit(const View& view, NetworkModel& model) {
             for (const auto& d : view.current->pending_requests) {
                 ImGui::PushID(hex_id(d).c_str());
                 ImGui::TextUnformatted(view.device_label(d).c_str());
+            if(ImGui::IsItemHovered())device_tooltip(view.state,view.selected.network_id,d);
                 ImGui::SameLine();
                 ImGui::BeginDisabled(!view.connected || view.state.busy);
                 if (ImGui::SmallButton(view.tr("Approve")))
@@ -433,7 +438,7 @@ void ManagementPanel::render_audit(const View& view, NetworkModel& model) {
                     ImGui::TableNextColumn();
                     ImGui::TextWrapped("%s", view.tr(audit_kind_name(event.kind).data()));
                     if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("%s", hex_id(event.actor).c_str());
+                        device_tooltip(view.state,view.selected.network_id,event.actor);
                     ImGui::TableNextColumn();
                     ImGui::TextUnformatted(view.tr(network_result_code_name(event.result).data()));
                 }

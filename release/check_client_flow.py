@@ -113,7 +113,14 @@ def check(relay, service, cli):
             first, second = ids
             control('server-connect', first)
             wait(connected, 'Server A did not authenticate')
+            if 'Owner 0' not in control('device-name'):
+                raise RuntimeError('Registered device name was not delivered')
+            control('device-name', '작업용 PC / 이름 변경')
+            if '작업용 PC / 이름 변경' not in control('device-name'):
+                raise RuntimeError('Unicode device rename did not synchronize')
             network = re.findall(r'\b[0-9a-f]{32}\b', control('create', 'Private fixture network'))[-1]
+            if '작업용 PC / 이름 변경' not in control('member-names', network):
+                raise RuntimeError('Network member directory omitted the renamed device')
             wait(lambda: network in control('list'), 'Created network was not restored to the client')
             before = field(control('server-list'), 'epoch')
             control('server-edit', first, 'Renamed server', '127.0.0.1', str(servers[0][1]), servers[0][2])
@@ -205,9 +212,13 @@ def check(relay, service, cli):
             wait(connected, 'Server B did not authenticate')
             if network in control('list'):
                 raise RuntimeError('Server A network leaked into server B')
+            if 'Owner 1' not in control('device-name') or '작업용 PC / 이름 변경' in control('device-name'):
+                raise RuntimeError('Device name leaked across server profiles')
             control('server-connect', first)
             wait(connected, 'Server A did not reconnect')
             wait(lambda: network in control('list'), 'Membership was not restored after switching servers')
+            if '작업용 PC / 이름 변경' not in control('device-name'):
+                raise RuntimeError('Device name was lost after a server switch')
             link = field(control('invite-link', network), 'Invitation link')
             invitation = run([relay, '--device-invite', servers[0][0], '127.0.0.1', str(servers[0][1]), link])
             control('stop')

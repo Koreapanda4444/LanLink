@@ -1,6 +1,7 @@
 #include "desktop_view.hpp"
 #include "design.hpp"
 #include "format.hpp"
+#include "device_display.hpp"
 #include "lanlink/protocol/network_overview.hpp"
 #include "lanlink/protocol/network_workflow.hpp"
 #include <algorithm>
@@ -75,15 +76,16 @@ void DesktopView::render_network(const NetworkSnapshot& state, const protocol::N
                 ImGui::PushID(device_text.c_str());
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                const auto member_label =
-                    std::string(own_device ? tr("This device") : device_text.substr(0, 10)) + "##member";
-                if (ImGui::Selectable(member_label.c_str(), false, ImGuiSelectableFlags_SpanAllColumns))
+                auto member_label=device_display_name(state,selected->network_id,device_id);
+                if(own_device)member_label=std::string(tr("This device"))+" / "+member_label;
+                if (clipped_member(member_label,"##member",false,ImGuiSelectableFlags_SpanAllColumns))
                     ImGui::SetClipboardText(ip.c_str());
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s", device_text.c_str());
+                    device_tooltip(state,selected->network_id,device_id);
                 if (ImGui::BeginPopupContextItem("peer-actions")) {
                     if (ImGui::MenuItem(tr("Copy IP")))
                         ImGui::SetClipboardText(ip.c_str());
+                    if(ImGui::MenuItem(tr("Copy device name")))ImGui::SetClipboardText(device_display_name(state,selected->network_id,device_id).c_str());
                     if (ImGui::MenuItem(tr("Copy device ID")))
                         ImGui::SetClipboardText(device_text.c_str());
                     ImGui::Separator();
@@ -98,7 +100,7 @@ void DesktopView::render_network(const NetworkSnapshot& state, const protocol::N
                         confirmation_payload_ =
                             protocol::encode_network_member_request({selected->network_id, device_id});
                         confirmation_text_ =
-                            tr("Remove this device from the network? Its network access will be revoked.");
+                            device_display_name(state,selected->network_id,device_id)+"\n"+ip+"\n"+device_text+"\n"+tr("Remove this device from the network? Its network access will be revoked.");
                         confirm_dialog_ = true;
                     }
                     ImGui::EndPopup();
@@ -134,6 +136,8 @@ void DesktopView::render_network(const NetworkSnapshot& state, const protocol::N
                     ImGui::SetTooltip("%s", tr("Blocked by policy"));
                 if (!blocked && path && ImGui::IsItemHovered()) {
                     ImGui::BeginTooltip();
+                    ImGui::TextUnformatted(device_display_name(state,selected->network_id,device_id).c_str());
+                    ImGui::TextUnformatted(ip.c_str());ImGui::TextUnformatted(device_text.c_str());
                     ImGui::TextUnformatted(tr(protocol::path_reason_name(path->path.reason).data()));
                     if (path->path.rtt_us)
                         ImGui::Text("RTT: %.1f ms", *path->path.rtt_us / 1000.0);
@@ -165,7 +169,8 @@ void DesktopView::render_network(const NetworkSnapshot& state, const protocol::N
                 any_requests = true;
                 const auto device_text = hex_id(request.device_id);
                 ImGui::PushID(device_text.c_str());
-                ImGui::Text("%s...", device_text.substr(0, 24).c_str());
+                clipped_member(device_display_name(state,selected->network_id,request.device_id),"##pending-member",false,0,(std::max)(design::px(60),ImGui::GetContentRegionAvail().x-design::px(100)));
+                if(ImGui::IsItemHovered())device_tooltip(state,selected->network_id,request.device_id);
                 ImGui::SameLine();
                 ImGui::BeginDisabled(!connected || state.busy);
                 if (ImGui::SmallButton(tr("Approve")))

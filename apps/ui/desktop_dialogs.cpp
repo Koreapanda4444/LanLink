@@ -1,6 +1,7 @@
 #include "desktop_view.hpp"
 #include "design.hpp"
 #include "format.hpp"
+#include "device_display.hpp"
 #include "lanlink/core/component.hpp"
 #include "lanlink/protocol/game_profiles.hpp"
 #include "lanlink/protocol/network_workflow.hpp"
@@ -29,6 +30,10 @@ void DesktopView::render_settings(const NetworkSnapshot& state) {
             ImGui::CloseCurrentPopup();
             settings_open_ = true;
         }
+        const auto& installed=updates_.installed();ImGui::Text("LanLink %s  /  %s %llu",installed.version.c_str(),tr("Build"),static_cast<unsigned long long>(installed.build));
+        bool automatic_updates=preferences_.automatic_updates;
+        if(ImGui::Checkbox(tr("Automatically check for updates"),&automatic_updates))attempt([&]{preferences_.automatic_updates=automatic_updates;save_preferences(preferences_);});
+        if(design::button(tr("Check for updates"))){updates_open_=true;begin_update_check();ImGui::CloseCurrentPopup();}
         if (design::button(tr("Diagnostics"))) {
             diagnostics_open_ = true;
             ImGui::CloseCurrentPopup();
@@ -67,6 +72,12 @@ void DesktopView::render_settings(const NetworkSnapshot& state) {
             ImGui::EndDisabled();
         }
         ImGui::SeparatorText(tr("This device"));
+        ImGui::TextWrapped("%s",state.device_name.empty()?tr("Device name unavailable"):state.device_name.c_str());
+        ImGui::SetNextItemWidth(-1);ImGui::InputTextWithHint("##rename-device",tr("Device name"),device_name_input_.data(),device_name_input_.size());
+        ImGui::BeginDisabled(!connected || state.busy || !state.device_names_supported || !device_name_input_[0]);
+        if(ImGui::Button(tr("Save device name")))attempt([&]{protocol::AccessRequest request;request.action=protocol::AccessAction::device_rename;request.text=device_name_input_.data();protocol::validate_device_name(request.text);networks_.submit(protocol::LocalCommand::user_access,protocol::encode_access_request(request));device_name_input_.fill(0);next_diagnostics_={};});
+        ImGui::EndDisabled();
+        if(!state.device_name_error.empty())ImGui::TextWrapped("%s",tr(state.device_name_error.c_str()));
         const auto device = hex_id(state.activity.device_id);
         const bool has_identity =
             std::any_of(state.activity.device_id.begin(), state.activity.device_id.end(),
@@ -136,7 +147,7 @@ void DesktopView::render_settings(const NetworkSnapshot& state) {
                         r.device_id = enrolled.device_id;
                         confirmation_ = protocol::LocalCommand::user_access;
                         confirmation_payload_ = protocol::encode_access_request(r);
-                        confirmation_text_ = tr("Revoke this enrolled device and remove its network access?");
+                        confirmation_text_ = enrolled.label+"\n"+enrolled_id+"\n"+tr("Revoke this enrolled device and remove its network access?");
                         confirm_dialog_ = true;
                     }
                     ImGui::PopID();

@@ -140,10 +140,19 @@ jobs:
       run: cmake --build build --config Release --parallel 2
     - name: Check native pinned QUIC and TLS recovery (Linux)
       if: runner.os == 'Linux' && steps.scope.outputs.presentation_only != 'true'
-      run: python3 release/check_pinned_transport.py build/lanlink_pinned_transport_check
+      run: |
+        python3 release/check_pinned_transport.py build/lanlink_pinned_transport_check
+        build/lanlink_device_names_check
+        build/lanlink_update_check
     - name: Check native pinned QUIC and TLS recovery (Windows)
       if: runner.os == 'Windows' && steps.scope.outputs.presentation_only != 'true'
-      run: python release/check_pinned_transport.py build/Release/lanlink_pinned_transport_check.exe
+      run: |
+        python release/check_pinned_transport.py build/Release/lanlink_pinned_transport_check.exe
+        if ($LASTEXITCODE -ne 0) { throw 'Pinned transport check failed.' }
+        & build/Release/lanlink_device_names_check.exe
+        if ($LASTEXITCODE -ne 0) { throw 'Device name check failed.' }
+        & build/Release/lanlink_update_check.exe
+        if ($LASTEXITCODE -ne 0) { throw 'Official update check failed.' }
     - name: Package Linux desktop client
       if: runner.os == 'Linux'
       run: cmake --build build --target lanlink_client_archive
@@ -321,7 +330,10 @@ jobs:
     - name: Build native macOS client
       run: cmake --build build/macos-client --parallel 2
     - name: Check native pinned QUIC and TLS recovery
-      run: python3 release/check_pinned_transport.py build/macos-client/lanlink_pinned_transport_check
+      run: |
+        python3 release/check_pinned_transport.py build/macos-client/lanlink_pinned_transport_check
+        build/macos-client/lanlink_device_names_check
+        build/macos-client/lanlink_update_check
     - name: Package macOS client
       run: |-
         plutil -lint deploy/macos/com.lanlink.client.plist

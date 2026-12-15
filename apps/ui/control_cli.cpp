@@ -75,6 +75,7 @@ lanlink::protocol::LocalCommand command_from(const std::wstring_view action) {
     if (action == L"routing") return LocalCommand::routing_options;
     if (action == L"invite-link" || action == L"revoke-links") return LocalCommand::user_access;
     if (action == L"password" || action == L"join-password") return LocalCommand::user_access;
+    if(action==L"device-name" || action==L"member-names")return LocalCommand::user_access;
     if (action == L"account") return LocalCommand::user_access;
     if (action == L"status") return LocalCommand::status;
     if (action == L"list") return LocalCommand::list;
@@ -180,6 +181,12 @@ int run_cli(const int argc, wchar_t* argv[]) {
             request.payload={mode==L"routes" || mode==L"both"?std::byte{1}:std::byte{0},mode==L"gateway" || mode==L"both"?std::byte{1}:std::byte{0}};break;
         }
         case protocol::LocalCommand::user_access: {
+            if(std::wstring_view(argv[1])==L"device-name" || std::wstring_view(argv[1])==L"member-names") {
+                protocol::AccessRequest names;
+                if(std::wstring_view(argv[1])==L"device-name") {if(argc!=2 && argc!=3)throw std::invalid_argument("device-name [NEW_NAME]");names.action=argc==3?protocol::AccessAction::device_rename:protocol::AccessAction::device_name;if(argc==3)names.text=utf8(argv[2]);}
+                else {if(argc!=3)throw std::invalid_argument("member-names NETWORK_ID");names.action=protocol::AccessAction::member_directory;names.network_id=parse_id<16>(argv[2]);}
+                request.payload=protocol::encode_access_request(names);break;
+            }
             if (argc<3) throw std::invalid_argument("account requires status/create/issue/enroll/revoke");
             const std::wstring_view operation=argv[2];
             protocol::AccessRequest access;
@@ -272,13 +279,14 @@ int run_cli(const int argc, wchar_t* argv[]) {
             const auto result=protocol::decode_access_result(response.payload);
             std::cout << protocol::network_result_code_name(result.code) << '\n';
             if (result.code!=protocol::NetworkResultCode::success) return EXIT_FAILURE;
-            if(result.action>=protocol::AccessAction::invite_issue) {
+            if(result.action>=protocol::AccessAction::device_name)std::cout<<"Device name: "<<result.text<<'\n';
+            else if(result.action>=protocol::AccessAction::invite_issue) {
                 if(!result.secret.empty()) std::cout << "Invitation link: " << result.secret << "\nInvitation code: " << result.text << '\n';
             } else {
                 std::cout << "Account: " << result.text << " " << hex_id(result.account_id) << '\n';
                 if (!result.secret.empty()) std::cout << "Enrollment code (5 minutes, one use): " << result.secret << '\n';
             }
-            for (const auto& device:result.devices) std::cout << hex_id(device.device_id) << " " << device.label << (device.revoked ? " [revoked]" : "") << '\n';
+            for (const auto& device:result.devices) std::cout << hex_id(device.device_id) << " " << device.label << (device.revoked ? " [revoked]" : "") << (result.action==protocol::AccessAction::member_directory ? " / "+std::to_string(device.ipv4_address)+(device.online?" [online]":" [offline]")+(device.pending?" [pending]":"") : "") << '\n';
         } else if (command == protocol::LocalCommand::status) {
             if (response.payload.size() != 8 || response.payload[3] > std::byte{3}) {
                 throw std::runtime_error("invalid service status");

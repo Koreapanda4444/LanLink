@@ -256,11 +256,24 @@ endif()
 
 lanlink_enable_warnings(lanlink_transport)
 
+find_package(nlohmann_json CONFIG REQUIRED)
+add_library(lanlink_updates STATIC src/update/check.cpp src/update/http.cpp)
+target_include_directories(lanlink_updates PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(lanlink_updates PRIVATE nlohmann_json::nlohmann_json OpenSSL::SSL OpenSSL::Crypto)
+if(WIN32)
+    target_link_libraries(lanlink_updates PRIVATE winhttp)
+endif()
+lanlink_enable_warnings(lanlink_updates)
+
 option(LANLINK_BUILD_RELEASE_CHECKS "Build non-installed native release checks" OFF)
 if(LANLINK_BUILD_RELEASE_CHECKS)
     add_executable(lanlink_device_names_check release/check_device_names.cpp)
     target_link_libraries(lanlink_device_names_check PRIVATE lanlink_relay_domain)
     lanlink_enable_warnings(lanlink_device_names_check)
+    add_executable(lanlink_update_check release/check_updates.cpp apps/ui/update_model.cpp)
+    target_include_directories(lanlink_update_check PRIVATE apps/ui)
+    target_link_libraries(lanlink_update_check PRIVATE lanlink_updates nlohmann_json::nlohmann_json Threads::Threads)
+    lanlink_enable_warnings(lanlink_update_check)
     add_executable(lanlink_pinned_transport_check release/check_pinned_transport.cpp)
     target_link_libraries(lanlink_pinned_transport_check PRIVATE lanlink_transport lanlink_relay_domain)
 endif()
@@ -287,6 +300,8 @@ lanlink_enable_warnings(lanlink_relay)
 
 
 set(LANLINK_DESKTOP_SOURCES
+    apps/ui/update_model.cpp
+    apps/ui/desktop_updates.cpp
     apps/ui/desktop_view.cpp
     apps/ui/desktop_network.cpp
     apps/ui/desktop_state.cpp
@@ -325,7 +340,7 @@ if(WIN32)
         apps/ui/main.cpp
     )
 
-    target_link_libraries(lanlink_ui PRIVATE lanlink_core lanlink_local_ipc advapi32 imgui::imgui d3d11 dxgi shell32 windowscodecs ole32)
+    target_link_libraries(lanlink_ui PRIVATE lanlink_updates lanlink_core lanlink_local_ipc advapi32 imgui::imgui d3d11 dxgi shell32 windowscodecs ole32)
     set_target_properties(lanlink_ui PROPERTIES OUTPUT_NAME "lanlink-ui")
     lanlink_enable_warnings(lanlink_ui)
 
@@ -360,7 +375,7 @@ if(UNIX AND LANLINK_BUILD_DESKTOP)
     find_package(PNG REQUIRED)
     add_executable(lanlink_ui apps/ui/posix_main.cpp apps/ui/posix_preferences.cpp ${LANLINK_DESKTOP_SOURCES})
     target_compile_definitions(lanlink_ui PRIVATE LANLINK_LOGO_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/branding/lanlink.png")
-    target_link_libraries(lanlink_ui PRIVATE lanlink_core lanlink_local_ipc imgui::imgui SDL3::SDL3 OpenGL::GL PNG::PNG)
+    target_link_libraries(lanlink_ui PRIVATE lanlink_updates lanlink_core lanlink_local_ipc imgui::imgui SDL3::SDL3 OpenGL::GL PNG::PNG)
     set_target_properties(lanlink_ui PROPERTIES OUTPUT_NAME "lanlink-ui")
     lanlink_enable_warnings(lanlink_ui)
     if(APPLE)
@@ -380,6 +395,7 @@ endif()
 
 include(cmake/WindowsResources.cmake)
 include(cmake/BuildMetadata.cmake)
+target_compile_definitions(lanlink_updates PRIVATE LANLINK_UPDATE_VERSION="${PROJECT_VERSION}" LANLINK_UPDATE_BUILD=${LANLINK_BUILD_NUMBER} LANLINK_UPDATE_COMMIT="${LANLINK_SOURCE_REVISION}")
 include(cmake/ClientPackage.cmake)
 include(cmake/RelayPackage.cmake)
 include(cmake/PosixClientPackage.cmake)

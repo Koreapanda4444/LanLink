@@ -19,6 +19,11 @@ void DesktopView::poll_background() {
             networks_.submit(protocol::LocalCommand::path_diagnostics);
             networks_.submit(protocol::LocalCommand::game_diagnostics);
             networks_.submit(protocol::LocalCommand::activity);
+            if(current.diagnostics && current.diagnostics->authenticated && current.device_names_supported) {
+                protocol::AccessRequest names;names.action=protocol::AccessAction::device_name;
+                networks_.submit(protocol::LocalCommand::user_access,protocol::encode_access_request(names));
+                if(selected_){names.action=protocol::AccessAction::member_directory;names.network_id=*selected_;networks_.submit(protocol::LocalCommand::user_access,protocol::encode_access_request(names));}
+            }
             if (selected_)
                 networks_.submit(protocol::LocalCommand::peers,
                                  protocol::encode_network_selection_request({*selected_}));
@@ -90,6 +95,7 @@ void DesktopView::apply_snapshot(const NetworkSnapshot& state, std::chrono::stea
             selected_.reset();
             selection_hint_.reset();
             account_.reset();
+            device_name_input_.fill(0);
             enrollment_code_.clear();
             invitation_link_.clear();
             invitation_code_.clear();

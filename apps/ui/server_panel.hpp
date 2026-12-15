@@ -1,5 +1,6 @@
 #pragma once
 #include "network_model.hpp"
+#include "device_display.hpp"
 #include "design.hpp"
 #include "lanlink/protocol/join_target.hpp"
 #include "lanlink/protocol/network_workflow.hpp"
@@ -11,6 +12,7 @@
 namespace lanlink::ui {
 class ServerPanel {
 public:
+    ServerPanel(){copy(label_,computer_name());}
     void invitation(std::string uri) {
         legacy_=!std::string_view(uri).starts_with("lanlink://connect/");
         protocol::ServerInvitation parsed;
@@ -22,7 +24,7 @@ public:
     void open_recovery() { recovery_=true; recovery_confirm_=false; }
     void add_server() {
         await_saved_=false;
-        editing_.clear();name_.fill(0);host_.fill(0);pin_.fill(0);credential_.fill(0);code_.fill(0);
+        copy(label_,computer_name());editing_.clear();name_.fill(0);host_.fill(0);pin_.fill(0);credential_.fill(0);code_.fill(0);
         port_=4433;edit_=true;trust_=false;remove_=false;registration_tab_=false;change_kind_=1;confirm_change_=false;error_.clear();
     }
     void edit_server(const protocol::ServerProfile& p) {
@@ -193,6 +195,8 @@ public:
                     if(!saved)ImGui::TextWrapped("%s",t("Save changes before registering or connecting.","기기를 등록하거나 연결하기 전에 변경 내용을 저장하세요."));
                     if(registered) {
                         design::status(t("Registered","등록됨"),true);ImGui::Spacing();
+                        if(state.servers && state.servers->selected_id==editing_ && !state.device_name.empty())ImGui::TextWrapped("%s",state.device_name.c_str());
+                        ImGui::TextWrapped("%s",t("Connect this server to view or change its device name in Tools > Settings.","이 서버에 연결한 뒤 도구 > 설정에서 기기 이름을 확인하거나 변경하세요."));
                     } else {
                         ImGui::TextWrapped("%s",t("Enter a one-use code from the server operator.","서버 운영자가 발급한 일회용 코드를 입력하세요."));
                         ImGui::TextUnformatted(t("Registration code","등록 코드"));ImGui::SetNextItemWidth(-1);
@@ -236,6 +240,7 @@ public:
             ImGui::TextWrapped("%s: %s",t("Target network","대상 네트워크"),network==std::string(32,'0')?t("None","없음"):network.c_str());
             ImGui::TextWrapped("%s",t("Network access still requires the network owner's permission.","네트워크 가입에는 해당 네트워크의 권한이 필요합니다."));
             ImGui::BeginDisabled(state.busy || (legacy_ ? (!state.service_online || !state.diagnostics || !state.diagnostics->authenticated) : (!state.servers || (!target_.server.public_key_pin.empty() && !trust_) || !switch_)));
+            if(!legacy_){ImGui::TextUnformatted(t("Device label","기기 이름"));ImGui::SetNextItemWidth(-1);ImGui::InputText("##invitation-device-name",label_.data(),label_.size());}
             if(design::button(t("Accept invitation","초대 수락"),ImVec2(0,34),true))safely([&]{if(legacy_){const auto q=protocol::join_network_command(invitation_,"");model.submit(q.command,q.payload);invitation_.clear();ImGui::CloseCurrentPopup();return;}protocol::ServerRequest r;r.action=protocol::ServerAction::accept_invitation;r.expected_epoch=state.servers->connection_epoch;r.invitation_uri=invitation_;r.approve_server_switch=switch_;r.trust_invitation_pin=trust_;r.device_label=label_[0]?label_.data():"LanLink device";send(r);invitation_.clear();uri_.fill(0);ImGui::CloseCurrentPopup();});
             ImGui::EndDisabled();ImGui::SameLine();if(ImGui::Button(t("Cancel","취소"))){invitation_.clear();uri_.fill(0);ImGui::CloseCurrentPopup();}
             ImGui::EndPopup();

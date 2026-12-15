@@ -25,7 +25,7 @@ if(LANLINK_PACKAGE_WINDOWS_CLIENT)
     install(FILES "${LANLINK_WINTUN_LICENSE_FILE}" DESTINATION licenses
         RENAME Wintun.txt COMPONENT client)
     if(VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
-        foreach(dependency msquic openssl sqlite3 imgui)
+        foreach(dependency nlohmann-json msquic openssl sqlite3 imgui)
             install(FILES "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/${dependency}/copyright"
                 DESTINATION licenses RENAME "${dependency}.txt" COMPONENT client)
         endforeach()

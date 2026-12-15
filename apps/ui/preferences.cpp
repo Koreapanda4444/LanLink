@@ -11,6 +11,12 @@ Preferences load_preferences() {
     DWORD close=1;size=sizeof(close);
     if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\LanLink",L"CloseToTray",RRF_RT_REG_DWORD,nullptr,&close,&size)==ERROR_SUCCESS)
         result.close_to_tray=close!=0;
+    DWORD automatic=1;size=sizeof(automatic);
+    if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\LanLink",L"AutomaticUpdates",RRF_RT_REG_DWORD,nullptr,&automatic,&size)==ERROR_SUCCESS)result.automatic_updates=automatic!=0;
+    ULONGLONG checked=0;size=sizeof(checked);
+    if(RegGetValueW(HKEY_CURRENT_USER,L"Software\\LanLink",L"LastUpdateCheck",RRF_RT_REG_QWORD,nullptr,&checked,&size)==ERROR_SUCCESS && checked<=0x7fffffffffffffffULL)result.last_update_check=static_cast<std::int64_t>(checked);
+    char notified[128]{};size=sizeof(notified);
+    if(RegGetValueA(HKEY_CURRENT_USER,"Software\\LanLink","NotifiedUpdate",RRF_RT_REG_SZ,nullptr,notified,&size)==ERROR_SUCCESS)result.notified_update=notified;
     size=0;
     result.ui_autostart=RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",L"LanLink",RRF_RT_REG_SZ,nullptr,nullptr,&size)==ERROR_SUCCESS;
     return result;
@@ -23,7 +29,13 @@ void save_preferences(const Preferences& preferences) {
     const auto first=RegSetValueExW(key,L"UiLanguage",0,REG_DWORD,reinterpret_cast<const BYTE*>(&language),sizeof(language));
     const DWORD close=preferences.close_to_tray?1:0;
     const auto second=RegSetValueExW(key,L"CloseToTray",0,REG_DWORD,reinterpret_cast<const BYTE*>(&close),sizeof(close));
+    const DWORD automatic=preferences.automatic_updates?1:0;
+    const ULONGLONG checked=static_cast<ULONGLONG>(preferences.last_update_check);
+    const auto third=RegSetValueExW(key,L"AutomaticUpdates",0,REG_DWORD,reinterpret_cast<const BYTE*>(&automatic),sizeof(automatic));
+    const auto fourth=RegSetValueExW(key,L"LastUpdateCheck",0,REG_QWORD,reinterpret_cast<const BYTE*>(&checked),sizeof(checked));
+    const auto fifth=RegSetValueExA(key,"NotifiedUpdate",0,REG_SZ,reinterpret_cast<const BYTE*>(preferences.notified_update.c_str()),static_cast<DWORD>(preferences.notified_update.size()+1));
     RegCloseKey(key);
+    if(third!=ERROR_SUCCESS || fourth!=ERROR_SUCCESS || fifth!=ERROR_SUCCESS)throw std::runtime_error("Cannot save update preferences.");
     if(first!=ERROR_SUCCESS || second!=ERROR_SUCCESS)throw std::runtime_error("Cannot save desktop preferences.");
     if(RegCreateKeyExW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",0,nullptr,0,KEY_SET_VALUE,nullptr,&key,nullptr)!=ERROR_SUCCESS)
         throw std::runtime_error("Cannot save UI startup preference.");

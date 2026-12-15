@@ -16,6 +16,7 @@ DesktopView::DesktopView(std::optional<core::UiLanguage> language, bool force_ma
     preferences_ = load_preferences();
     if (language)
         preferences_.language = *language;
+    poll_updates();
 }
 
 void DesktopView::open_invitation(std::string uri) {
@@ -27,6 +28,7 @@ void DesktopView::set_logo(ImTextureID logo) {
 }
 
 void DesktopView::render() {
+    poll_updates();
     poll_background();
     const auto now = std::chrono::steady_clock::now();
     const auto state = networks_.snapshot();
@@ -45,6 +47,7 @@ void DesktopView::render() {
     render_settings(state);
     render_diagnostics(state);
     render_network_dialogs(state);
+    render_updates();
     ImGui::End();
 }
 
@@ -74,6 +77,7 @@ void DesktopView::render_workspace(const NetworkSnapshot& state, std::chrono::st
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu(tr("Tools"))) {
+            if(ImGui::MenuItem(tr("Check for updates"))){updates_open_=true;begin_update_check();}
             if (ImGui::MenuItem(tr("Settings")))
                 settings_open_ = true;
             if (ImGui::MenuItem(tr("Diagnostics")))
@@ -81,6 +85,10 @@ void DesktopView::render_workspace(const NetworkSnapshot& state, std::chrono::st
             ImGui::EndMenu();
         }
         ImGui::EndMenuBar();
+    }
+    if(update_notice_) {
+        if(ImGui::SmallButton(tr("Update available"))){updates_open_=true;update_notice_=false;}
+        ImGui::SameLine();if(ImGui::SmallButton(tr("Dismiss")))update_notice_=false;
     }
     const protocol::ServerProfile* active = nullptr;
     if (state.servers) {
