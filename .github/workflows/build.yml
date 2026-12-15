@@ -344,6 +344,9 @@ jobs:
         python3 release/check_pinned_transport.py build/macos-client/lanlink_pinned_transport_check
         build/macos-client/lanlink_device_names_check
         build/macos-client/lanlink_update_check
+    - name: Probe official GitHub update lookup (macOS)
+      continue-on-error: true
+      run: build/macos-client/lanlink_update_check --online
     - name: Package macOS client
       run: |-
         plutil -lint deploy/macos/com.lanlink.client.plist
