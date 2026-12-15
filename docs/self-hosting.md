@@ -8,7 +8,7 @@ v1.1.0의 지역 Relay는 하나의 영구 중앙 authority를 공유한다. 중
 
 ## 1. 패키지와 키 준비
 
-패키지는 [최신 공식 릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 받는다. 자체 서버에는 `LanLink-relay-1.1.0-linux-x86_64.tar.gz`를 사용한다. `SHA256SUMS`와 `release-manifest.json`의 소스 SHA를 확인하고 중앙·지역 모두 같은 패키지를 사용한다. CI의 `LanLink-<버전>-release` artifact는 해당 소스 빌드의 검토용이며, 공식 배포 파일은 릴리즈에서 받는다. 소스 빌드는 `deploy/linux/build-relay.sh`가 `vcpkg.json`의 고정 baseline을 확인한다.
+패키지는 [최신 공식 릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 받는다. 자체 서버에는 `LanLink-relay-1.2.0-linux-x86_64.tar.gz`를 사용한다. `SHA256SUMS`와 `release-manifest.json`의 소스 SHA를 확인하고 중앙·지역 모두 같은 패키지를 사용한다. CI의 `LanLink-<버전>-release` artifact는 해당 소스 빌드의 검토용이며, 공식 배포 파일은 릴리즈에서 받는다. 소스 빌드는 `deploy/linux/build-relay.sh`가 `vcpkg.json`의 고정 baseline을 확인한다.
 
 Oracle Linux 9의 런타임 도구:
 

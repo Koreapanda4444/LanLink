@@ -1,6 +1,6 @@
 # LanLink 설치
 
-이 안내는 LanLink 1.2.0 패키지를 기준으로 한다. 공식 배포 파일은 [최신 정식 릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 공개된 버전을 확인한 뒤 받는다. 1.2.0 정식 발행 전에는 기존 공식 배포가 1.1.0이며, 기존 태그와 공개 자산은 보존한다. 받은 패키지의 제품 버전·빌드 번호·소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다. 전체 패키지를 사용하고 프로그램 일부 DLL/so만 교체하지 않는다.
+이 안내는 LanLink 1.2.0 패키지를 기준으로 한다. 공식 배포 파일은 [LanLink 1.2.0 정식 릴리즈](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.2.0)에서 받는다. 기존 태그와 공개 자산은 보존한다. 받은 패키지의 제품 버전·빌드 번호·소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다. 전체 패키지를 사용하고 프로그램 일부 DLL/so만 교체하지 않는다.
 
 1.2.0은 기기 이름 관리와 공식 업데이트 확인을 추가하며, 기존 설치 빌드 판별·손상 복구·프로필 복구·Windows 트레이 동작을 유지한다. 물리 NAT·혼합 OS 실시간 통신·게임 실사용 검증은 후속으로 남아 있다.
 

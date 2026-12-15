@@ -24,7 +24,7 @@ Run your own Relay or join a server operated by someone you trust. LanLink does 
 
 ## Getting Started
 
-1. Download a package for your operating system. On Windows, run `LanLink-Setup-1.1.0-windows-x64.exe`.
+1. Download a package for your operating system. On Windows, run `LanLink-Setup-1.2.0-windows-x64.exe`.
 2. Open **Server → Add server** and save the operator's host and port, or open a `lanlink://` invitation.
 3. In the server settings **Device** tab, register with the operator's one-use code, then click **Connect**. For a self-signed server, verify its SPKI SHA-256 public-key fingerprint with the operator.
 4. Use the **Network** menu to create a network or join by ID, password or invitation. Wait for owner approval if the network requires it.
@@ -32,7 +32,7 @@ Run your own Relay or join a server operated by someone you trust. LanLink does 
 
 Installation does not ask for server addresses or authentication details. The app and service can start without a saved server. User data locations are managed automatically.
 
-Current source version is **1.2.0**. The latest published release is **[LanLink 1.1.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.1.0)**, tagged **v1.1.0**. Check `build-info.json` and `release-manifest.json` for a package's source commit.
+Current source version is **1.2.0**. The latest published release is **[LanLink 1.2.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.2.0)**, tagged **v1.2.0**. Check `build-info.json` and `release-manifest.json` for a package's source commit.
 
 | Component | Supported baseline |
 |---|---|
@@ -71,7 +71,7 @@ Profile errors leave local service control available. Use **Profile recovery** t
 
 ## New in 1.2.0
 
-Current `main` is version **1.2.0**, adding editable device names and network-scoped member labels, plus **Tools → Check for updates** using official GitHub Releases. Names default to the computer name; older Relays keep ID-based display. Automatic update checks default to once per 24 hours and can be disabled; downloads open the official platform package without automatic installation. These source changes are not included in the existing 1.1.0 downloads. See [device names and updates](docs/device-names-and-updates.md).
+Current `main` is version **1.2.0**, adding editable device names and network-scoped member labels, plus **Tools → Check for updates** using official GitHub Releases. Names default to the computer name; older Relays keep ID-based display. Automatic update checks default to once per 24 hours and can be disabled; downloads open the official platform package without automatic installation. See [device names and updates](docs/device-names-and-updates.md).
 
 ## Building
 
