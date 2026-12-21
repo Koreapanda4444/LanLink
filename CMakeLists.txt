@@ -80,6 +80,7 @@ add_library(lanlink_protocol STATIC
     src/protocol/network_workflow.cpp
     src/protocol/join_target.cpp
     src/protocol/user_access.cpp
+    src/protocol/network_usage.cpp
     src/protocol/ipv4.cpp
     src/protocol/game_profiles.cpp
     src/protocol/game_diagnostics.cpp
@@ -135,6 +136,7 @@ lanlink_enable_warnings(lanlink_auth)
 
 add_library(lanlink_storage STATIC
     src/client/profile_store.cpp
+    src/client/network_preferences.cpp
     src/storage/relay_store.cpp
     src/storage/sqlite.cpp
 )

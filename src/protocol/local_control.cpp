@@ -12,7 +12,7 @@ constexpr std::byte magic[]{std::byte{'L'}, std::byte{'L'},
                             std::byte{'C'}, std::byte{'P'}};
 
 bool valid_command(const LocalCommand command) {
-    return command >= LocalCommand::status && command <= LocalCommand::scoped_request;
+    return command >= LocalCommand::status && command <= LocalCommand::network_use;
 }
 
 

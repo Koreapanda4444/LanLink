@@ -36,6 +36,7 @@ enum class LocalCommand : std::uint8_t {
     routing_options = 17,
     server_profiles = 18,
     scoped_request = 19,
+    network_use = 20,
 };
 
 struct LocalActivity {

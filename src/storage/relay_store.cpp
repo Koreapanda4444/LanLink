@@ -779,16 +779,37 @@ public:
         std::int64_t now_ms,std::int64_t expires_ms,std::uint16_t max_uses) {
         if(expires_ms<=now_ms || expires_ms-now_ms>86400000 || !max_uses || max_uses>100) throw std::invalid_argument("invalid invitation policy");
         std::lock_guard lock(mutex_);Transaction transaction(database_,true);
-        Statement clean(database_,"DELETE FROM invitation_links WHERE expires_ms<=? OR remaining=0;");clean.bind_integer(1,now_ms);clean.step_done();
-        Statement count(database_,"SELECT COUNT(*) FROM invitation_links WHERE network_id=?;");count.bind_blob(1,network.data(),network.size());
+        Statement clean(database_,
+                        "DELETE FROM invitation_links WHERE rowid IN (SELECT rowid FROM invitation_links "
+                        "WHERE network_id=? AND (expires_ms<=? OR remaining=0 OR revoked=1) ORDER BY "
+                        "COALESCE(created_ms,0) DESC,id DESC LIMIT -1 OFFSET 448);");
+        clean.bind_blob(1, network.data(), network.size());
+        clean.bind_integer(2, now_ms);
+        clean.step_done();
+        Statement count(database_, "SELECT COUNT(*) FROM invitation_links WHERE network_id=? AND "
+                                   "expires_ms>? AND remaining>0 AND revoked=0;");
+        count.bind_blob(1, network.data(), network.size());
+        count.bind_integer(2, now_ms);
         if(!count.step_row() || count.column_integer(0)>=64) throw std::length_error("invitation limit reached");
-        Statement q(database_,"INSERT INTO invitation_links(digest,network_id,expires_ms,remaining) VALUES(?,?,?,?);");
-        q.bind_blob(1,digest.data(),digest.size());q.bind_blob(2,network.data(),network.size());q.bind_integer(3,expires_ms);q.bind_integer(4,max_uses);q.step_done();transaction.commit();
+        const auto id = auth::access_digest(auth::random_access_code());
+        Statement q(database_, "INSERT INTO "
+                               "invitation_links(digest,network_id,expires_ms,remaining,id,created_ms,max_"
+                               "uses,revoked) VALUES(?,?,?,?,?,?,?,0);");
+        q.bind_blob(1, digest.data(), digest.size());
+        q.bind_blob(2, network.data(), network.size());
+        q.bind_integer(3, expires_ms);
+        q.bind_integer(4, max_uses);
+        q.bind_blob(5, id.data(), id.size());
+        q.bind_integer(6, now_ms);
+        q.bind_integer(7, max_uses);
+        q.step_done();
+        transaction.commit();
     }
     [[nodiscard]] bool redeem_invite_link(const NetworkId& network,const auth::DeviceId& digest,
         const auth::DeviceId& actor,std::int64_t now_ms) {
         std::lock_guard lock(mutex_);Transaction transaction(database_,true);
-        Statement q(database_,"SELECT remaining FROM invitation_links WHERE network_id=? AND digest=? AND expires_ms>? AND remaining>0;");
+        Statement q(database_, "SELECT remaining FROM invitation_links WHERE network_id=? AND digest=? AND "
+                               "expires_ms>? AND remaining>0 AND revoked=0;");
         q.bind_blob(1,network.data(),network.size());q.bind_blob(2,digest.data(),digest.size());q.bind_integer(3,now_ms);
         if(!q.step_row()) return false;
         Statement pending(database_,"DELETE FROM network_join_requests WHERE network_id=? AND device_id=?;");
@@ -797,8 +818,47 @@ public:
         grant.bind_blob(1,network.data(),network.size());grant.bind_blob(2,actor.data(),actor.size());grant.bind_integer(3,now_ms);grant.step_done();
         Statement use(database_,"UPDATE invitation_links SET remaining=remaining-1 WHERE digest=?;");use.bind_blob(1,digest.data(),digest.size());use.step_done();transaction.commit();return true;
     }
-    void revoke_invite_links(const NetworkId& network) {
-        std::lock_guard lock(mutex_);Statement q(database_,"DELETE FROM invitation_links WHERE network_id=?;");q.bind_blob(1,network.data(),network.size());q.step_done();
+    void revoke_invite_links(const NetworkId &network, std::int64_t now_ms) {
+        std::lock_guard lock(mutex_);
+        Statement q(database_, "UPDATE invitation_links SET revoked=1 WHERE network_id=? AND expires_ms>? "
+                               "AND remaining>0 AND revoked=0;");
+        q.bind_blob(1, network.data(), network.size());
+        q.bind_integer(2, now_ms);
+        q.step_done();
+    }
+    std::vector<protocol::InvitationInfo> list_invite_links(const NetworkId &network) const {
+        require_network_id(network);
+        std::lock_guard lock(mutex_);
+        Statement q(
+            database_,
+            "SELECT id,COALESCE(created_ms,-1),expires_ms,COALESCE(max_uses,0),remaining,revoked FROM "
+            "invitation_links WHERE network_id=? ORDER BY COALESCE(created_ms,0) DESC,id DESC LIMIT 512;");
+        q.bind_blob(1, network.data(), network.size());
+        std::vector<protocol::InvitationInfo> out;
+        while (q.step_row()) {
+            protocol::InvitationInfo i;
+            i.id = q.column_blob<32>(0);
+            const auto created = q.column_integer(1), uses = q.column_integer(3);
+            if (created >= 0)
+                i.created_at_ms = created;
+            if (uses > 0)
+                i.maximum_uses = static_cast<std::uint16_t>(uses);
+            i.expires_at_ms = q.column_integer(2);
+            i.remaining_uses = static_cast<std::uint16_t>(q.column_integer(4));
+            i.revoked = q.column_integer(5) != 0;
+            out.push_back(i);
+        }
+        return out;
+    }
+    bool revoke_invite_link(const NetworkId &network, const auth::DeviceId &id) {
+        require_network_id(network);
+        require_device_id(id);
+        std::lock_guard lock(mutex_);
+        Statement q(database_, "UPDATE invitation_links SET revoked=1 WHERE network_id=? AND id=?;");
+        q.bind_blob(1, network.data(), network.size());
+        q.bind_blob(2, id.data(), id.size());
+        q.step_done();
+        return sqlite3_changes(database_) > 0;
     }
     [[nodiscard]] std::optional<auth::PasswordVerifier> network_password(const NetworkId& network) const {
         std::lock_guard lock(mutex_);
@@ -1100,6 +1160,19 @@ private:
             execute(database_,"CREATE TABLE server_registration(digest BLOB PRIMARY KEY CHECK(length(digest)=32),expires_ms INTEGER NOT NULL,used INTEGER NOT NULL CHECK(used IN(0,1)));"
                 "CREATE TABLE server_devices(device_id BLOB PRIMARY KEY CHECK(length(device_id)=32),label TEXT NOT NULL,registered_ms INTEGER NOT NULL,revoked INTEGER NOT NULL CHECK(revoked IN(0,1)));PRAGMA user_version=9;");
             tx.commit();version=9;
+        }
+        if (version == 9) {
+            Transaction tx(database_, true);
+            execute(database_, "ALTER TABLE invitation_links ADD COLUMN id BLOB;"
+                               "ALTER TABLE invitation_links ADD COLUMN created_ms INTEGER;"
+                               "ALTER TABLE invitation_links ADD COLUMN max_uses INTEGER;"
+                               "ALTER TABLE invitation_links ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0 "
+                               "CHECK(revoked IN(0,1));"
+                               "UPDATE invitation_links SET id=randomblob(32) WHERE id IS NULL;"
+                               "CREATE UNIQUE INDEX invitation_links_id_idx ON invitation_links(id);PRAGMA "
+                               "user_version=10;");
+            tx.commit();
+            version = 10;
         }
         if (version != current_schema_version) {
             throw std::runtime_error("relay database has an unsupported schema version");
@@ -1495,7 +1568,15 @@ void RelayStore::revoke_server_device(const auth::DeviceId& d){impl_->revoke_ser
 std::vector<protocol::AccountDevice> RelayStore::server_devices()const{return impl_->server_devices();}
 void RelayStore::issue_invite_link(const NetworkId& n,const auth::DeviceId& h,std::int64_t now,std::int64_t expires,std::uint16_t uses){impl_->issue_invite_link(n,h,now,expires,uses);}
 bool RelayStore::redeem_invite_link(const NetworkId& n,const auth::DeviceId& h,const auth::DeviceId& d,std::int64_t now){return impl_->redeem_invite_link(n,h,d,now);}
-void RelayStore::revoke_invite_links(const NetworkId& n){impl_->revoke_invite_links(n);}
+void RelayStore::revoke_invite_links(const NetworkId &n, std::int64_t now) {
+    impl_->revoke_invite_links(n, now);
+}
+std::vector<protocol::InvitationInfo> RelayStore::list_invite_links(const NetworkId &n) const {
+    return impl_->list_invite_links(n);
+}
+bool RelayStore::revoke_invite_link(const NetworkId &n, const auth::DeviceId &id) {
+    return impl_->revoke_invite_link(n, id);
+}
 std::optional<auth::PasswordVerifier> RelayStore::network_password(const NetworkId& n) const { return impl_->network_password(n); }
 void RelayStore::set_network_password(const NetworkId& n,const std::optional<auth::PasswordVerifier>& p) { impl_->set_network_password(n,p); }
 bool RelayStore::device_revoked(const auth::DeviceId& d) const { return impl_->device_revoked(d); }

@@ -235,9 +235,7 @@ ControlDispatch NetworkControlChannel::handle_authenticated(
         }
         if (request.type == protocol::MessageType::user_access_request) {
             const auto access=protocol::decode_access_request(request.payload);
-            const auto required=access.action>=protocol::AccessAction::device_name ? protocol::Capability::device_names :
-                (access.action>=protocol::AccessAction::invite_issue && access.action<=protocol::AccessAction::invite_revoke) ? protocol::Capability::invitation_codes :
-                access.action>=protocol::AccessAction::password_set ? protocol::Capability::password_networks : protocol::Capability::user_accounts;
+            const auto required = protocol::access_capability(access.action);
             if (!capabilities(actor).supports(required)) return {error_response(request.request_id), {}};
             std::vector<RoutedPeerStateChange> changes;
             std::vector<RoutedNetworkEvent> network_events;
@@ -276,6 +274,9 @@ ControlDispatch NetworkControlChannel::handle_authenticated(
                 it->second.negotiated = negotiated;
             }
             auto changes=service_.set_management_capable(actor,negotiated.supports(protocol::Capability::managed_networks));
+            auto activation = service_.set_activation_capable(
+                actor, negotiated.supports(protocol::Capability::network_activation));
+            changes.insert(changes.end(), activation.begin(), activation.end());
             return {{protocol::MessageType::network_list_result, request.request_id,
                      protocol::encode_capability_selection(negotiated)}, encode_peer_changes(changes,this)};
         }

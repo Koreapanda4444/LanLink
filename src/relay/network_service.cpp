@@ -245,6 +245,30 @@ std::vector<RoutedPeerStateChange> NetworkService::set_management_capable(const 
     }
     return out;
 }
+bool NetworkService::network_enabled_for(const storage::NetworkId &network,
+                                         const auth::DeviceId &device) const {
+    const auto i = active_networks_.find(device);
+    return i == active_networks_.end() || i->second.contains(network);
+}
+bool NetworkService::network_active_for(const storage::NetworkId &network,
+                                        const auth::DeviceId &device) const {
+    return active_keys_.contains(device) && network_enabled_for(network, device);
+}
+std::vector<RoutedPeerStateChange> NetworkService::set_activation_capable(const auth::DeviceId &actor,
+                                                                          bool capable) {
+    std::lock_guard lock(mutex_);
+    if (capable) {
+        if (!active_networks_.try_emplace(actor).second)
+            return {};
+    } else if (!active_networks_.erase(actor))
+        return {};
+    std::vector<RoutedPeerStateChange> out;
+    for (const auto &n : store_.list_networks_for_device(actor)) {
+        const auto updates = changes_for_members(n.id, advance_revision(n.id));
+        out.insert(out.end(), updates.begin(), updates.end());
+    }
+    return out;
+}
 protocol::ManagementResult NetworkService::manage_network(const auth::DeviceId& actor,const protocol::ManagementRequest& request,
     std::int64_t now_ms,std::vector<RoutedPeerStateChange>* changes) {
     require_actor_and_time(actor,now_ms);static_cast<void>(protocol::encode_management_request(request));
@@ -351,6 +375,7 @@ protocol::AccessResult NetworkService::access_request(const auth::DeviceId& acto
         case protocol::AccessAction::device_revoke:kind=protocol::AuditKind::device_revoke;break;
         case protocol::AccessAction::password_set:kind=protocol::AuditKind::password_change;break;
         case protocol::AccessAction::invite_issue:kind=protocol::AuditKind::invite_issue;break;
+        case protocol::AccessAction::invitation_revoke_one:
         case protocol::AccessAction::invite_revoke:kind=protocol::AuditKind::invite_revoke;break;
         default:break;
         }
@@ -358,11 +383,97 @@ protocol::AccessResult NetworkService::access_request(const auth::DeviceId& acto
     }};
     if (!device_allowed(actor)) { result.code=protocol::NetworkResultCode::permission_denied; return result; }
     store_.record_device(actor,now_ms);
+    if (request.action == protocol::AccessAction::network_catalog) {
+        result.server_time_ms = now_ms;
+        const auto append = [&](const storage::NetworkRecord &network, bool pending) {
+            if (result.networks.size() >= protocol::max_network_list_entries)
+                return;
+            protocol::NetworkActivationInfo info;
+            const auto members = store_.list_members(network.id);
+            info.network.network_id = network.id;
+            info.network.owner_device_id = network.owner_device_id;
+            info.network.role = network.owner_device_id == actor ? protocol::NetworkRole::owner
+                                                                 : protocol::NetworkRole::member;
+            info.network.created_at_ms = network.created_at_ms;
+            info.network.member_count = static_cast<std::uint32_t>(members.size());
+            info.network.name = network.name;
+            info.membership = pending ? protocol::NetworkResultCode::pending_approval
+                                      : protocol::NetworkResultCode::success;
+            const auto policy = store_.network_policy(network.id);
+            info.managed = policy.managed;
+            info.access_role = network.owner_device_id == actor ? protocol::AccessRole::administrator
+                                                                : protocol::policy_role(policy, actor);
+            if (const auto lease = store_.find_virtual_ipv4_lease(network.id, actor))
+                info.own_address = lease->address;
+            info.active = !pending && network_active_for(network.id, actor);
+            for (const auto &member : members)
+                if (network_active_for(network.id, member.device_id))
+                    ++info.online_members;
+            result.networks.push_back(std::move(info));
+        };
+        for (const auto &network : store_.list_networks_for_device(actor))
+            append(network, false);
+        for (const auto &pending : store_.list_join_requests_for_device(actor))
+            if (const auto network = store_.find_network(pending.network_id);
+                network && !store_.find_virtual_ipv4_lease(network->id, actor))
+                append(*network, true);
+        return result;
+    }
+    if (request.action == protocol::AccessAction::network_activation) {
+        result.network_id = request.network_id;
+        if (!active_networks_.contains(actor)) {
+            result.code = protocol::NetworkResultCode::invalid_request;
+            return result;
+        }
+        const auto network = store_.find_network(request.network_id);
+        if (!network) {
+            result.code = protocol::NetworkResultCode::not_found;
+            return result;
+        }
+        if (!store_.find_virtual_ipv4_lease(request.network_id, actor)) {
+            result.code = store_.find_join_request(request.network_id, actor)
+                              ? protocol::NetworkResultCode::pending_approval
+                              : protocol::NetworkResultCode::not_member;
+            return result;
+        }
+        auto &active = active_networks_.at(actor);
+        const bool previous = active.contains(request.network_id);
+        if (request.active)
+            active.insert(request.network_id);
+        else
+            active.erase(request.network_id);
+        result.active = request.active;
+        if (previous != request.active || request.active) {
+            if (request.active && network->owner_device_id == actor)
+                advance_key_epoch(request.network_id);
+            sender_fanout_.erase({request.network_id, actor});
+            fanout_replay_.erase({request.network_id, actor});
+            auto updates = changes_for_members(request.network_id, advance_revision(request.network_id));
+            if (changes)
+                changes->insert(changes->end(), updates.begin(), updates.end());
+        }
+        return result;
+    }
+    if (request.action == protocol::AccessAction::invitation_list ||
+        request.action == protocol::AccessAction::invitation_revoke_one) {
+        result.network_id = request.network_id;
+        result.server_time_ms = now_ms;
+        if (!store_.find_network(request.network_id) || !can_manage_network(request.network_id, actor)) {
+            result.code = protocol::NetworkResultCode::permission_denied;
+            return result;
+        }
+        if (request.action == protocol::AccessAction::invitation_list)
+            result.invitations = store_.list_invite_links(request.network_id);
+        else if (!store_.revoke_invite_link(request.network_id, request.invitation_id))
+            result.code = protocol::NetworkResultCode::not_found;
+        return result;
+    }
     if(request.action==protocol::AccessAction::device_name || request.action==protocol::AccessAction::device_rename) {
         if(request.action==protocol::AccessAction::device_rename && !store_.rename_device(actor,request.text))result.code=protocol::NetworkResultCode::not_found;
         result.text=store_.device_label(actor);return result;
     }
-    if(request.action==protocol::AccessAction::member_directory) {
+    if (request.action == protocol::AccessAction::member_directory ||
+        request.action == protocol::AccessAction::member_activity) {
         result.network_id=request.network_id;
         const auto network=store_.find_network(request.network_id);
         if(!network){result.code=protocol::NetworkResultCode::not_found;return result;}
@@ -371,7 +482,10 @@ protocol::AccessResult NetworkService::access_request(const auth::DeviceId& acto
             if(result.devices.size()>=1024)return;
             protocol::AccountDevice display;display.device_id=device;display.label=store_.device_label(device);
             if(const auto lease=store_.find_virtual_ipv4_lease(request.network_id,device))display.ipv4_address=lease->address;
-            display.online=active_keys_.contains(device);display.pending=pending;result.devices.push_back(std::move(display));
+            display.active = network_enabled_for(request.network_id, device);
+            display.online = network_active_for(request.network_id, device);
+            display.pending = pending;
+            result.devices.push_back(std::move(display));
         };
         for(const auto& member:store_.list_members(request.network_id))append(member.device_id,false);
         if(can_manage_network(request.network_id,actor))for(const auto& pending:store_.list_join_requests_for_network(request.network_id))append(pending.device_id,true);
@@ -416,7 +530,10 @@ protocol::AccessResult NetworkService::access_request(const auth::DeviceId& acto
         const auto network=store_.find_network(request.network_id);
         if(request.action!=protocol::AccessAction::invite_redeem) {
             if(!network || !can_manage_network(request.network_id,actor)){result.code=protocol::NetworkResultCode::permission_denied;return result;}
-            if(request.action==protocol::AccessAction::invite_revoke){store_.revoke_invite_links(request.network_id);return result;}
+            if (request.action == protocol::AccessAction::invite_revoke) {
+                store_.revoke_invite_links(request.network_id, now_ms);
+                return result;
+            }
             if(request.lifetime_seconds<60 || request.lifetime_seconds>86400 || !request.max_uses || request.max_uses>100) {
                 result.code=protocol::NetworkResultCode::invalid_request;return result;
             }
@@ -506,6 +623,7 @@ std::vector<RoutedPeerStateChange> NetworkService::publish_device_key(
     std::lock_guard lock(mutex_);
     store_.record_device(actor, now_ms);
     if (!device_allowed(actor)) throw std::runtime_error("device enrollment revoked");
+    active_networks_.erase(actor);
     active_keys_.insert_or_assign(actor, ActiveKey{session_id, signed_key});
     const auto networks = store_.list_networks_for_device(actor);
     std::vector<RoutedPeerStateChange> changes;
@@ -530,6 +648,7 @@ std::vector<RoutedPeerStateChange> NetworkService::remove_device_key(
     }
 
     active_keys_.erase(found);
+    active_networks_.erase(actor);
     management_capable_.erase(actor);
     std::erase_if(sender_fanout_, [&](const auto& entry) {
         return entry.first.second == actor;
@@ -558,9 +677,8 @@ std::vector<RoutedEncryptedPacket> NetworkService::route_encrypted_packet(
     static_cast<void>(protocol::encode_encrypted_network_packet(packet));
 
     std::lock_guard lock(mutex_);
-    if (!store_.find_network(packet.network_id) ||
-        packet.key_epoch != key_epoch_for(packet.network_id) ||
-        !active_keys_.contains(actor)) {
+    if (!store_.find_network(packet.network_id) || packet.key_epoch != key_epoch_for(packet.network_id) ||
+        !network_active_for(packet.network_id, actor)) {
         return {};
     }
     const auto sender = store_.find_virtual_ipv4_lease(packet.network_id, actor);
@@ -587,7 +705,8 @@ std::vector<RoutedEncryptedPacket> NetworkService::route_encrypted_packet(
              (replay.seen & (std::uint64_t{1} << (replay.highest - packet.sequence))))))) return {};
         std::vector<RoutedEncryptedPacket> deliveries;
         for (const auto& lease : leases) {
-            if (lease.device_id != actor && active_keys_.contains(lease.device_id) && traffic_allowed(packet.network_id,actor,lease.device_id,true)) {
+            if (lease.device_id != actor && network_active_for(packet.network_id, lease.device_id) &&
+                traffic_allowed(packet.network_id, actor, lease.device_id, true)) {
                 deliveries.push_back({lease.device_id, {actor, packet}});
             }
         }
@@ -633,8 +752,8 @@ std::vector<RoutedEncryptedPacket> NetworkService::route_encrypted_packet(
         [&](const auto& lease) {
             return lease.address == packet.destination_ipv4;
         });
-    if (destination == leases.end() ||
-        !active_keys_.contains(destination->device_id) || !traffic_allowed(packet.network_id,actor,destination->device_id)) {
+    if (destination == leases.end() || !network_active_for(packet.network_id, destination->device_id) ||
+        !traffic_allowed(packet.network_id, actor, destination->device_id)) {
         return {};
     }
     const auto size=protocol::encode_forwarded_network_packet({actor,packet}).size();
@@ -1122,6 +1241,9 @@ protocol::NetworkPeerState NetworkService::make_peer_state(
     auto state=assemble_peer_state(*subnet, store_.list_virtual_ipv4_leases(network_id),
                                actor, revision, network->owner_device_id,
                                key_epoch_for(network_id), active_keys_);
+    for (auto &peer : state.peers)
+        if (!network_enabled_for(network_id, peer.device_id))
+            peer.signed_key.reset();
     const auto policy=store_.network_policy(network_id);
     if(policy.managed) {
         state.policy=policy;
@@ -1141,9 +1263,10 @@ std::vector<RoutedPeerStateChange> NetworkService::changes_for_members(
     std::vector<RoutedPeerStateChange> result;
     result.reserve(leases.size());
     for (const auto& lease : leases) {
-        result.push_back({lease.device_id,
-                          make_peer_state(network_id,lease.device_id,revision),
-                          {}});
+        if (network_enabled_for(network_id, lease.device_id))
+            result.push_back({lease.device_id, make_peer_state(network_id, lease.device_id, revision), {}});
+        else
+            result.push_back({lease.device_id, std::nullopt, {network_id, revision}});
     }
     return result;
 }
@@ -1165,7 +1288,8 @@ NetworkKeyPublishOutcome NetworkService::publish_network_keys(
     const auto policy=store_.network_policy(network_id);
     if(policy.managed && !management_capable_.contains(actor))return {protocol::NetworkResultCode::permission_denied,network_id,{}};
     const auto owner_key = active_keys_.find(actor);
-    if (network->owner_device_id != actor || owner_key == active_keys_.end()) {
+    if (network->owner_device_id != actor || owner_key == active_keys_.end() ||
+        !network_enabled_for(network_id, actor)) {
         return {protocol::NetworkResultCode::permission_denied, network_id, {}};
     }
 
@@ -1188,8 +1312,8 @@ NetworkKeyPublishOutcome NetworkService::publish_network_keys(
         const auto recipient = active_keys_.find(envelope.recipient_device_id);
         if (!store_.find_virtual_ipv4_lease(network_id, envelope.recipient_device_id) ||
             recipient == active_keys_.end() ||
-            recipient->second.signed_key.encryption_public_key !=
-                envelope.recipient_encryption_public_key) {
+            !network_enabled_for(network_id, envelope.recipient_device_id) ||
+            recipient->second.signed_key.encryption_public_key != envelope.recipient_encryption_public_key) {
             return {protocol::NetworkResultCode::target_not_found, network_id, {}};
         }
     }
@@ -1212,6 +1336,8 @@ NetworkPeerStateOutcome NetworkService::peer_state(
         if (!store_.find_virtual_ipv4_lease(request.network_id, actor)) {
             return {protocol::NetworkResultCode::not_member, std::nullopt};
         }
+        if (!network_enabled_for(request.network_id, actor))
+            return {protocol::NetworkResultCode::permission_denied, std::nullopt};
         return {protocol::NetworkResultCode::success,
                 make_peer_state(request.network_id, actor,
                                 revision_for(request.network_id))};
@@ -1230,9 +1356,10 @@ std::vector<RoutedPeerStateChange> NetworkService::peer_states_for_device(
     std::vector<RoutedPeerStateChange> result;
     result.reserve(networks.size());
     for (const auto& network : networks) {
-        result.push_back({actor,
-                          make_peer_state(network.id, actor, revision_for(network.id)),
-                          {}});
+        if (network_enabled_for(network.id, actor))
+            result.push_back({actor, make_peer_state(network.id, actor, revision_for(network.id)), {}});
+        else
+            result.push_back({actor, std::nullopt, {network.id, revision_for(network.id)}});
     }
     return result;
 }
@@ -1242,10 +1369,13 @@ std::vector<RoutedPeerStateChange> NetworkService::peer_states_for_device(
 namespace lanlink::relay {
 bool NetworkService::authorize_peer_exchange(const auth::DeviceId& actor, const p2p::CandidateExchange& x) {
     std::lock_guard lock(mutex_);
-    if (!device_allowed(actor) || !device_allowed(x.recipient) ||
-        actor != x.sender || actor == x.recipient || !traffic_allowed(x.network_id,actor,x.recipient) ||
+    if (!device_allowed(actor) || !device_allowed(x.recipient) || actor != x.sender || actor == x.recipient ||
+        !network_active_for(x.network_id, actor) || !network_active_for(x.network_id, x.recipient) ||
+        !traffic_allowed(x.network_id, actor, x.recipient) ||
         !store_.find_virtual_ipv4_lease(x.network_id, actor) ||
-        !store_.find_virtual_ipv4_lease(x.network_id, x.recipient) || key_epoch_for(x.network_id) != x.key_epoch) return false;
+        !store_.find_virtual_ipv4_lease(x.network_id, x.recipient) ||
+        key_epoch_for(x.network_id) != x.key_epoch)
+        return false;
     const auto a=active_keys_.find(actor), b=active_keys_.find(x.recipient);
     return a!=active_keys_.end() && b!=active_keys_.end() &&
         a->second.signed_key.encryption_public_key==x.sender_session &&

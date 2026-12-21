@@ -93,6 +93,8 @@ public:
         const protocol::ManagementRequest& request, std::int64_t now_ms,
         std::vector<RoutedPeerStateChange>* changes = nullptr);
     [[nodiscard]] std::vector<RoutedPeerStateChange> set_management_capable(const auth::DeviceId& actor, bool capable);
+    [[nodiscard]] std::vector<RoutedPeerStateChange> set_activation_capable(const auth::DeviceId &actor,
+                                                                            bool capable);
     [[nodiscard]] protocol::AccessResult access_request(const auth::DeviceId& actor,
         const protocol::AccessRequest& request, std::int64_t now_ms,
         std::vector<RoutedPeerStateChange>* changes = nullptr,
@@ -170,6 +172,9 @@ private:
     [[nodiscard]] std::vector<RoutedPeerStateChange> changes_for_members(
         const storage::NetworkId& network_id, std::uint64_t revision) const;
 
+    [[nodiscard]] bool network_enabled_for(const storage::NetworkId &, const auth::DeviceId &) const;
+    [[nodiscard]] bool network_active_for(const storage::NetworkId &, const auth::DeviceId &) const;
+
     struct ActiveKey {
         auth::SessionId session_id{};
         auth::SignedDeviceKey signed_key;
@@ -208,6 +213,7 @@ private:
     std::map<storage::NetworkId, std::uint64_t> revisions_;
     std::map<storage::NetworkId, std::uint64_t> key_epochs_;
     std::map<auth::DeviceId, ActiveKey> active_keys_;
+    std::map<auth::DeviceId, std::set<storage::NetworkId>> active_networks_;
     std::map<std::pair<storage::NetworkId, auth::DeviceId>, FanoutBucket> sender_fanout_;
     std::map<storage::NetworkId, FanoutBucket> network_fanout_;
     std::map<std::pair<storage::NetworkId, auth::DeviceId>, FanoutReplay> fanout_replay_;

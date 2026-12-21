@@ -17,7 +17,7 @@
 namespace lanlink::storage {
 
 inline constexpr std::size_t network_id_size = 16;
-inline constexpr int current_schema_version = 9;
+inline constexpr int current_schema_version = 10;
 inline constexpr std::uint32_t virtual_ipv4_pool_first = 0x0a400000U;
 inline constexpr std::uint32_t virtual_ipv4_pool_end = 0x0a800000U;
 inline constexpr std::uint32_t virtual_ipv4_subnet_size = 256;
@@ -185,7 +185,9 @@ public:
         std::int64_t now_ms, std::int64_t expires_ms, std::uint16_t max_uses);
     [[nodiscard]] bool redeem_invite_link(const NetworkId& network, const auth::DeviceId& digest,
         const auth::DeviceId& actor, std::int64_t now_ms);
-    void revoke_invite_links(const NetworkId& network);
+    void revoke_invite_links(const NetworkId &network, std::int64_t now_ms = 0);
+    [[nodiscard]] std::vector<protocol::InvitationInfo> list_invite_links(const NetworkId &network) const;
+    [[nodiscard]] bool revoke_invite_link(const NetworkId &network, const auth::DeviceId &id);
     [[nodiscard]] std::optional<auth::PasswordVerifier> network_password(const NetworkId& network) const;
     void set_network_password(const NetworkId& network, const std::optional<auth::PasswordVerifier>& password);
     [[nodiscard]] bool device_revoked(const auth::DeviceId& device) const;
