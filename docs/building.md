@@ -52,7 +52,7 @@ sudo python3 release/check_client_flow.py build/lanlink-relay build/portable-cli
 
 `-DLANLINK_BUILD_RELEASE_CHECKS=ON`은 설치하지 않는 작은 네이티브 연결 검사 실행 파일을 빌드한다. `python3 release/check_pinned_transport.py PATH_TO_CHECK`는 임시 로컬 서버에서 지문 QUIC, TLS 대체·QUIC 복귀, 잘못된 지문·호스트·인증서 용도·유효 기간 거부를 검사한다. Windows에서는 검사 전용 인증서를 현재 사용자 My 저장소에 넣고 검사 후 개인 키와 함께 제거한다. 실제 제품의 기기 승인 정책·OS 신뢰 저장소를 끄지 않는다. 설치·프로필·트레이 검사는 기존 네이티브 CI 안에서 수행하고 패키지에는 검사 실행 파일을 넣지 않는다. 실물 공유기 NAT·혼합 OS 실시간 게임 시험은 이 검사와 별개다.
 
-호환되는 기능 추가는 minor, 호환되는 수정은 patch 버전을 올린다. 기기 이름과 업데이트 확인을 추가한 현재 소스 버전은 1.2.0이며 프로토콜 버전은 5를 유지한다.
+호환되는 기능 추가는 minor, 호환되는 수정은 patch 버전을 올린다. 네트워크별 연결 제어·초대 관리·상대 진단을 추가한 현재 소스 버전은 1.3.0이며 프로토콜 버전은 5를 유지한다.
 
 제품 버전의 공통 정의는 `vcpkg.json`의 `version-string`이다. CMake의 실행 파일·리소스·앱·패키지 버전과 Python 패키지 검사는 이 값을 사용하고, Windows Setup은 실제 패키지의 `build-info.json`에서 버전과 빌드 번호를 전달받는다.
 

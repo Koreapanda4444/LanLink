@@ -1,8 +1,8 @@
 # LanLink 설치
 
-이 안내는 LanLink 1.2.0 패키지를 기준으로 한다. 공식 배포 파일은 [LanLink 1.2.0 정식 릴리즈](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.2.0)에서 받는다. 기존 태그와 공개 자산은 보존한다. 받은 패키지의 제품 버전·빌드 번호·소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다. 전체 패키지를 사용하고 프로그램 일부 DLL/so만 교체하지 않는다.
+이 안내는 LanLink 1.3.0 패키지를 기준으로 한다. 공식 배포 파일은 [LanLink 1.3.0 정식 릴리즈](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.3.0)에서 받는다. 기존 태그와 공개 자산은 보존한다. 받은 패키지의 제품 버전·빌드 번호·소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다. 전체 패키지를 사용하고 프로그램 일부 DLL/so만 교체하지 않는다.
 
-1.2.0은 기기 이름 관리와 공식 업데이트 확인을 추가하며, 기존 설치 빌드 판별·손상 복구·프로필 복구·Windows 트레이 동작을 유지한다. 물리 NAT·혼합 OS 실시간 통신·게임 실사용 검증은 후속으로 남아 있다.
+1.3.0은 네트워크별 연결 제어·초대 관리·상대 진단을 추가하고 기기 이름 관리·공식 업데이트 확인을 유지하며, 기존 설치 빌드 판별·손상 복구·프로필 복구·Windows 트레이 동작을 유지한다. 물리 NAT·혼합 OS 실시간 통신·게임 실사용 검증은 후속으로 남아 있다.
 
 설치 후 앱에서 서버를 등록하고 운영자의 일회용 코드로 기기를 승인받은 뒤 연결한다. 서버 접속과 네트워크 가입 권한은 별개다. 새로 설치한 앱의 서버 미등록 표시는 정상 상태다. 자세한 흐름은 저장소의 `docs/server-onboarding.md`를 따른다.
 
@@ -10,11 +10,11 @@
 
 | 파일 | 용도 |
 | --- | --- |
-| `LanLink-Setup-1.2.0-windows-x64.exe` | Windows 설치 프로그램 |
-| `LanLink-1.2.0-windows-x64.zip` | Windows 수동 설치 패키지 |
-| `LanLink-relay-1.2.0-linux-x86_64.tar.gz` | Linux x64 릴레이 서버 |
-| `LanLink-1.2.0-linux-x64.tar.gz` | Ubuntu 24.04 x64 데스크톱 클라이언트 |
-| `LanLink-1.2.0-macos-arm64.zip` | macOS 14 이상 Apple Silicon 클라이언트 |
+| `LanLink-Setup-1.3.0-windows-x64.exe` | Windows 설치 프로그램 |
+| `LanLink-1.3.0-windows-x64.zip` | Windows 수동 설치 패키지 |
+| `LanLink-relay-1.3.0-linux-x86_64.tar.gz` | Linux x64 릴레이 서버 |
+| `LanLink-1.3.0-linux-x64.tar.gz` | Ubuntu 24.04 x64 데스크톱 클라이언트 |
+| `LanLink-1.3.0-macos-arm64.zip` | macOS 14 이상 Apple Silicon 클라이언트 |
 
 `SHA256SUMS`에서 받은 파일의 해시를 확인한다. PowerShell에서는 `Get-FileHash 파일이름 -Algorithm SHA256`, Linux에서는 `sha256sum --check SHA256SUMS --ignore-missing`을 사용한다. `release-manifest.json`은 해당 빌드의 소스 커밋과 패키지 정보를 담는다.
 
@@ -127,10 +127,10 @@ Actions 패키지로 설치한 빌드가 현재 공식 배포보다 새롭다면
 무인 설치/유지관리 예:
 
 ```powershell
-.\LanLink-Setup-1.2.0-windows-x64.exe /VERYSILENT /MODE=install
-.\LanLink-Setup-1.2.0-windows-x64.exe /VERYSILENT /MODE=modify /Cli=0 /StartMenu=1 /Desktop=1
-.\LanLink-Setup-1.2.0-windows-x64.exe /VERYSILENT /MODE=repair
-.\LanLink-Setup-1.2.0-windows-x64.exe /VERYSILENT /MODE=uninstall
+.\LanLink-Setup-1.3.0-windows-x64.exe /VERYSILENT /MODE=install
+.\LanLink-Setup-1.3.0-windows-x64.exe /VERYSILENT /MODE=modify /Cli=0 /StartMenu=1 /Desktop=1
+.\LanLink-Setup-1.3.0-windows-x64.exe /VERYSILENT /MODE=repair
+.\LanLink-Setup-1.3.0-windows-x64.exe /VERYSILENT /MODE=uninstall
 # 데이터를 삭제할 때만 /RemoveData=1 추가
 ```
 
@@ -167,3 +167,9 @@ Windows는 설치된 앱 목록, 같은 Setup의 Uninstall 또는 `C:\Program Fi
 앱은 500×750 크기로 연결 상태와 네트워크 목록을 바로 표시한다. 검정·남색 바탕과 파란 버튼을 사용하며 상단 연결 영역에 LanLink 아이콘을 표시한다. 서버 콤보와 연결·연결 해제 버튼을 사용하고, ‘서버’ 메뉴에서 추가·관리·초대 입력을 연다. 서버 설정의 ‘서버’ 탭에서 주소·신뢰 정보를 저장한 뒤 ‘기기’ 탭에서 일회용 코드로 등록한다. 네트워크를 선택하면 본인의 가상 IP와 멤버·연결 경로를 표시한다. 표시 언어·계정·진단은 ‘도구’ 메뉴에서 연다. 시작 안내나 장식 그림은 표시하지 않는다. 공식 계정이나 중앙 서버는 요구하지 않는다.
 
 비밀번호 방은 생성 창에서 비밀번호와 관리자 승인 여부를 설정한다. 초대 링크는 기본 15분·1회 사용이며 관리자가 남은 링크를 회수할 수 있다. 선택 계정, 서버 기기 등록과 네트워크 가입 정책은 서로 구분한다. 릴레이 데이터베이스는 스키마 9로 자동 마이그레이션되므로 업그레이드 전 백업해야 한다.
+
+## 네트워크별 연결과 초대 관리 (1.3.0)
+
+네트워크 목록의 연결 버튼은 해당 네트워크만 제어한다. 연결 해제는 탈퇴와 다르며 다른 활성 네트워크와 서버 세션은 유지한다. 자동 활성화는 다음 서버 인증 세션부터 적용하고 직접 끈 네트워크를 자동으로 켜지 않는다. 목록 선택은 활성화를 바꾸지 않는다.
+
+초대 관리는 네트워크 우클릭 → 초대 관리에서 유효기간·횟수를 지정하고 목록 조회·개별/전체 철회를 수행한다. 원문은 발급 직후 복사하며 다시 조회할 수 없다. 멤버 우클릭 → 연결 문제 해결은 기존 진단 창을 열며 미측정 게임·방화벽 상태는 확인 불가로 표시한다. 새 제어에는 1.3.0 클라이언트와 Relay가 필요하다. 자세한 설명은 [네트워크 연결과 진단](../docs/network-controls.md), [초대 관리](../docs/invitations.md)를 참고한다.

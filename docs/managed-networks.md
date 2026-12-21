@@ -7,7 +7,7 @@ direct QUIC authorization and packet decryption.
 
 Policies are bounded, stored transactionally in SQLite, and edited using a
 compare-and-swap revision. Policy storage was introduced in schema 7; the current
-Relay uses schema 9. Every policy update advances the packet key epoch and peer
+Relay uses schema 10. Every policy update advances the packet key epoch and peer
 revision, invalidating prior direct sessions. An owner must be online to distribute the
 new network key. Older clients retain legacy networks, but receive revocation instead of
 managed peer states and cannot receive managed network keys or relay traffic.
@@ -97,7 +97,7 @@ are appended after their existing operations; audit write failures do not undo a
 successful admission and are exposed as a manager troubleshooting counter. Failed
 access/policy events are limited to one per second per actor, with bounded tracking.
 
-SQLite schema 9 retains at most 256 events per network, 10,000 overall and 30 days.
+SQLite schema 10 retains at most 256 events per network, 10,000 overall and 30 days.
 Authorized managers can retrieve the newest 64 events; ordinary/restricted members
 cannot read them. Age filtering also applies when reading an inactive network. This is
 a bounded operational history, not a tamper-proof compliance ledger. Relay operators

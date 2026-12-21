@@ -24,7 +24,7 @@ Run your own Relay or join a server operated by someone you trust. LanLink does 
 
 ## Getting Started
 
-1. Download a package for your operating system. On Windows, run `LanLink-Setup-1.2.0-windows-x64.exe`.
+1. Download a package for your operating system. On Windows, run `LanLink-Setup-1.3.0-windows-x64.exe`.
 2. Open **Server → Add server** and save the operator's host and port, or open a `lanlink://` invitation.
 3. In the server settings **Device** tab, register with the operator's one-use code, then click **Connect**. For a self-signed server, verify its SPKI SHA-256 public-key fingerprint with the operator.
 4. Use the **Network** menu to create a network or join by ID, password or invitation. Wait for owner approval if the network requires it.
@@ -32,7 +32,7 @@ Run your own Relay or join a server operated by someone you trust. LanLink does 
 
 Installation does not ask for server addresses or authentication details. The app and service can start without a saved server. User data locations are managed automatically.
 
-Current source version is **1.2.0**. The latest published release is **[LanLink 1.2.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.2.0)**, tagged **v1.2.0**. Check `build-info.json` and `release-manifest.json` for a package's source commit.
+Current source version is **1.3.0**; its release is being prepared. The latest published release is **[LanLink 1.2.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.2.0)**, tagged **v1.2.0**. Check `build-info.json` and `release-manifest.json` for a package's source commit.
 
 | Component | Supported baseline |
 |---|---|
@@ -63,15 +63,15 @@ See [server registration and device approval](docs/server-onboarding.md) for one
 
 Server registration grants access to a Relay; network membership is a separate permission. An invitation displays its server, trust information and target network for review before connecting or switching servers.
 
-Select a network to see your virtual IP and members. Use **Network management** for policies and approvals, and **Tools** for language, optional accounts and diagnostics. Accepting private routes is a local opt-in; gateway forwarding is supported by the Windows backend.
+Select a network in the list to see its virtual IP and members; selection does not change activation. Use its connection button to toggle traffic, or its context menu for automatic activation and invitation management. Use **Network management** for policies and approvals, and **Tools** for language, optional accounts and diagnostics. Accepting private routes is a local opt-in; gateway forwarding is supported by the Windows backend.
 
 On Windows, closing the window keeps it in the tray by default. The tray shows connection status and offers Open, Connect, Disconnect and Exit UI. **Exit UI keeps the background service and connection running.** Normal launches and invitations reuse the existing window. UI startup at sign-in, service startup and connection on service startup are separate settings.
 
 Profile errors leave local service control available. Use **Profile recovery** to reload, restore the last valid backup or explicitly reset the profile index; device files and the original index are retained. Verified moves to the same server preserve registration. Public-key rotation needs separate trust confirmation; replacing a server needs fresh registration. Pinned servers use verified QUIC first, TLS fallback when UDP is unavailable, and QUIC recovery probes.
 
-## New in 1.2.0
+## New in 1.3.0
 
-Current `main` is version **1.2.0**, adding editable device names and network-scoped member labels, plus **Tools → Check for updates** using official GitHub Releases. Names default to the computer name; older Relays keep ID-based display. Automatic update checks default to once per 24 hours and can be disabled; downloads open the official platform package without automatic installation. See [device names and updates](docs/device-names-and-updates.md).
+Version **1.3.0** adds independent network activation, a multi-network list, configurable invitations with history and individual revocation, and peer troubleshooting in the existing Diagnostics window. Disconnecting a network retains membership and leaves other active networks running. Device names and official update checks from 1.2.0 remain available. See [network controls and diagnostics](docs/network-controls.md), [invitation management](docs/invitations.md), and [device names and updates](docs/device-names-and-updates.md). New controls require an updated Relay; legacy peers keep existing behavior.
 
 ## Building
 

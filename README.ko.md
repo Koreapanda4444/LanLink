@@ -24,7 +24,7 @@ LanLink는 Windows·Linux·macOS PC를 암호화된 가상 IPv4 네트워크로 
 
 ## 시작하기
 
-1. [릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 운영체제에 맞는 패키지를 받는다. Windows는 `LanLink-Setup-1.2.0-windows-x64.exe`로 설치한다.
+1. [릴리즈](https://github.com/Koreapanda4444/LanLink/releases/latest)에서 운영체제에 맞는 패키지를 받는다. Windows는 `LanLink-Setup-1.3.0-windows-x64.exe`로 설치한다.
 2. 앱의 **서버 → 서버 추가**에서 운영자가 알려 준 주소·포트를 저장하거나 `lanlink://` 초대를 연다.
 3. 서버 설정의 **기기** 탭에서 일회용 코드로 등록한 뒤 **연결**을 누른다. 자체 서명 인증서를 쓰는 서버는 운영자에게 별도로 확인한 SPKI SHA-256 공개키 지문을 등록한다.
 4. **네트워크** 메뉴에서 네트워크를 만들거나 ID·비밀번호·초대로 가입한다. 승인이 필요한 네트워크는 운영자의 승인을 기다린다.
@@ -32,7 +32,7 @@ LanLink는 Windows·Linux·macOS PC를 암호화된 가상 IPv4 네트워크로 
 
 설치 중에는 서버 주소나 인증 정보를 입력하지 않는다. 등록한 서버가 없어도 앱과 서비스는 실행되며, 사용자 데이터 위치는 자동으로 관리한다.
 
-현재 소스 버전은 **1.2.0**이다. 최신 공식 배포는 **[LanLink 1.2.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.2.0)**, 태그는 **v1.2.0**이다. 패키지의 소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다.
+현재 소스 버전은 **1.3.0**이며 정식 배포를 준비 중이다. 최신 공식 배포는 **[LanLink 1.2.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.2.0)**, 태그는 **v1.2.0**이다. 패키지의 소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다.
 
 | 구성 | 지원 기준 |
 |---|---|
@@ -69,9 +69,9 @@ sudo python3 setup-relay.py vpn.example.com --port 4433
 
 네트워크를 선택하면 본인의 가상 IP와 멤버를 표시한다. **네트워크 관리**에서 정책·가입 승인을 다루고, **도구**에서 표시 언어·선택적 계정·진단을 연다. 사설 경로 수신은 기기에서 직접 허용하며, 게이트웨이 전달은 Windows 백엔드가 지원한다.
 
-## 1.2.0 변경 사항
+## 1.3.0 변경 사항
 
-현재 `main`의 제품 버전은 **1.2.0**이며, 기기 이름 변경·네트워크 구성원 이름 표시와 **도구 → 업데이트 확인**을 추가했다. 컴퓨터 이름을 기본값으로 제안하며 구형 Relay에서는 ID 표시를 유지한다. 자동 업데이트 확인은 기본 활성화·24시간 간격이고 끌 수 있다. 다운로드는 공식 플랫폼 패키지를 브라우저로 열며 자동 설치하지 않는다. [기기 이름·업데이트 안내](docs/device-names-and-updates.md)를 참고한다.
+**1.3.0**은 네트워크별 연결·해제와 다중 네트워크 목록, 유효기간·횟수를 지정하는 초대 발급·조회·개별 철회, 기존 진단 창의 상대별 연결 문제 해결을 추가한다. 네트워크 연결 해제는 멤버십을 유지하며 다른 활성 네트워크에 영향을 주지 않는다. 1.2.0의 기기 이름과 공식 업데이트 확인도 유지한다. [네트워크 연결·진단](docs/network-controls.md), [초대 관리](docs/invitations.md), [기기 이름·업데이트](docs/device-names-and-updates.md)를 참고한다. 새 제어에는 업데이트된 Relay가 필요하며 구형 상대의 기존 동작을 유지한다.
 
 ## 빌드
 
