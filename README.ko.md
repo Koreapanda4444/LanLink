@@ -32,7 +32,7 @@ LanLink는 Windows·Linux·macOS PC를 암호화된 가상 IPv4 네트워크로 
 
 설치 중에는 서버 주소나 인증 정보를 입력하지 않는다. 등록한 서버가 없어도 앱과 서비스는 실행되며, 사용자 데이터 위치는 자동으로 관리한다.
 
-현재 소스 버전은 **1.3.0**이며 정식 배포를 준비 중이다. 최신 공식 배포는 **[LanLink 1.2.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.2.0)**, 태그는 **v1.2.0**이다. 패키지의 소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다.
+현재 소스 버전은 **1.3.0**이다. 최신 공식 배포는 **[LanLink 1.3.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.3.0)**, 태그는 **v1.3.0**이다. 패키지의 소스 커밋은 `build-info.json`과 `release-manifest.json`에서 확인한다.
 
 | 구성 | 지원 기준 |
 |---|---|

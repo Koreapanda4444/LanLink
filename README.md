@@ -32,7 +32,7 @@ Run your own Relay or join a server operated by someone you trust. LanLink does 
 
 Installation does not ask for server addresses or authentication details. The app and service can start without a saved server. User data locations are managed automatically.
 
-Current source version is **1.3.0**; its release is being prepared. The latest published release is **[LanLink 1.2.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.2.0)**, tagged **v1.2.0**. Check `build-info.json` and `release-manifest.json` for a package's source commit.
+Current source version is **1.3.0**. The latest published release is **[LanLink 1.3.0](https://github.com/Koreapanda4444/LanLink/releases/tag/v1.3.0)**, tagged **v1.3.0**. Check `build-info.json` and `release-manifest.json` for a package's source commit.
 
 | Component | Supported baseline |
 |---|---|
