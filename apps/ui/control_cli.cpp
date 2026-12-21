@@ -1,11 +1,12 @@
 #include "format.hpp"
 #include "lanlink/core/component.hpp"
+#include "lanlink/protocol/join_target.hpp"
 #include "lanlink/protocol/local_control.hpp"
+#include "lanlink/protocol/network_management.hpp"
+#include "lanlink/protocol/network_messages.hpp"
+#include "lanlink/protocol/network_usage.hpp"
 #include "lanlink/protocol/server_profiles.hpp"
 #include "lanlink/protocol/user_access.hpp"
-#include "lanlink/protocol/network_management.hpp"
-#include "lanlink/protocol/join_target.hpp"
-#include "lanlink/protocol/network_messages.hpp"
 #include "lanlink/transport/local_pipe.hpp"
 
 #ifdef _WIN32
@@ -70,6 +71,11 @@ using lanlink::ui::hex_id;
 
 lanlink::protocol::LocalCommand command_from(const std::wstring_view action) {
     using lanlink::protocol::LocalCommand;
+    if (action == L"network-usage" || action == L"network-on" || action == L"network-off" ||
+        action == L"network-auto" || action == L"network-reload" || action == L"network-restore")
+        return LocalCommand::network_use;
+    if (action == L"invite-list" || action == L"revoke-invite" || action == L"member-activity")
+        return LocalCommand::user_access;
     if(action.starts_with(L"server-")) return LocalCommand::server_profiles;
     if (action == L"manage") return LocalCommand::network_management;
     if (action == L"routing") return LocalCommand::routing_options;
@@ -171,6 +177,36 @@ int run_cli(const int argc, wchar_t* argv[]) {
             if (argc != 2) throw std::invalid_argument("list takes no arguments");
             request.payload = protocol::encode_network_list_request();
             break;
+        case protocol::LocalCommand::network_use: {
+            protocol::NetworkUseRequest q;
+            if (action == L"network-usage") {
+                if (argc != 2)
+                    throw std::invalid_argument("network-usage takes no arguments");
+            } else if (action == L"network-on" || action == L"network-off") {
+                if (argc != 3)
+                    throw std::invalid_argument("network-on/off NETWORK_ID");
+                q.action = protocol::NetworkUseAction::set_enabled;
+                q.network_id = parse_id<16>(argv[2]);
+                q.value = action == L"network-on";
+            } else if (action == L"network-auto") {
+                if (argc != 4 ||
+                    (std::wstring_view(argv[3]) != L"on" && std::wstring_view(argv[3]) != L"off"))
+                    throw std::invalid_argument("network-auto NETWORK_ID on/off");
+                q.action = protocol::NetworkUseAction::set_automatic;
+                q.network_id = parse_id<16>(argv[2]);
+                q.value = std::wstring_view(argv[3]) == L"on";
+            } else if (action == L"network-reload") {
+                if (argc != 2)
+                    throw std::invalid_argument("network-reload takes no arguments");
+                q.action = protocol::NetworkUseAction::reload;
+            } else {
+                if (argc != 3 || std::wstring_view(argv[2]) != L"--confirm")
+                    throw std::invalid_argument("network-restore --confirm");
+                q.action = protocol::NetworkUseAction::restore_backup;
+            }
+            request.payload = protocol::encode_network_use_request(q);
+            break;
+        }
         case protocol::LocalCommand::network_management: {
             if(argc!=3)throw std::invalid_argument("manage requires a network ID");protocol::ManagementRequest query;query.network_id=parse_id<16>(argv[2]);request.payload=protocol::encode_management_request(query);break;
         }
@@ -181,6 +217,20 @@ int run_cli(const int argc, wchar_t* argv[]) {
             request.payload={mode==L"routes" || mode==L"both"?std::byte{1}:std::byte{0},mode==L"gateway" || mode==L"both"?std::byte{1}:std::byte{0}};break;
         }
         case protocol::LocalCommand::user_access: {
+            if (action == L"invite-list" || action == L"revoke-invite" || action == L"member-activity") {
+                if (argc != (action == L"revoke-invite" ? 4 : 3))
+                    throw std::invalid_argument(
+                        "invite-list/member-activity NETWORK_ID; revoke-invite NETWORK_ID INVITATION_ID");
+                protocol::AccessRequest q;
+                q.network_id = parse_id<16>(argv[2]);
+                q.action = action == L"invite-list"     ? protocol::AccessAction::invitation_list
+                           : action == L"revoke-invite" ? protocol::AccessAction::invitation_revoke_one
+                                                        : protocol::AccessAction::member_activity;
+                if (action == L"revoke-invite")
+                    q.invitation_id = parse_id<32>(argv[3]);
+                request.payload = protocol::encode_access_request(q);
+                break;
+            }
             if(std::wstring_view(argv[1])==L"device-name" || std::wstring_view(argv[1])==L"member-names") {
                 protocol::AccessRequest names;
                 if(std::wstring_view(argv[1])==L"device-name") {if(argc!=2 && argc!=3)throw std::invalid_argument("device-name [NEW_NAME]");names.action=argc==3?protocol::AccessAction::device_rename:protocol::AccessAction::device_name;if(argc==3)names.text=utf8(argv[2]);}
@@ -191,9 +241,21 @@ int run_cli(const int argc, wchar_t* argv[]) {
             const std::wstring_view operation=argv[2];
             protocol::AccessRequest access;
             if(action==L"invite-link" || action==L"revoke-links") {
-                if(argc!=3) throw std::invalid_argument("invite-link/revoke-links requires a network ID");
+                if ((action == L"revoke-links" && argc != 3) ||
+                    (action == L"invite-link" && argc != 3 && argc != 5))
+                    throw std::invalid_argument(
+                        "invite-link NETWORK_ID [SECONDS USES]; revoke-links NETWORK_ID");
                 access.network_id=parse_id<16>(argv[2]);access.action=action==L"invite-link" ? protocol::AccessAction::invite_issue : protocol::AccessAction::invite_revoke;
-                access.lifetime_seconds=900;request.payload=protocol::encode_access_request(access);break;
+                access.lifetime_seconds = 900;
+                if (argc == 5) {
+                    const auto lifetime = std::stoul(utf8(argv[3])), uses = std::stoul(utf8(argv[4]));
+                    if (lifetime < 60 || lifetime > 86400 || uses < 1 || uses > 100)
+                        throw std::invalid_argument("Invitation bounds: 60..86400 seconds, 1..100 uses");
+                    access.lifetime_seconds = static_cast<std::uint32_t>(lifetime);
+                    access.max_uses = static_cast<std::uint16_t>(uses);
+                }
+                request.payload = protocol::encode_access_request(access);
+                break;
             }
             if(action==L"password" || action==L"join-password") {
                 if(argc!=3 && !(action==L"password" && argc==4 && std::wstring_view(argv[3])==L"approve")) throw std::invalid_argument("password/join-password requires a network ID; password optionally accepts approve");
@@ -260,7 +322,8 @@ int run_cli(const int argc, wchar_t* argv[]) {
             try{epoch=protocol::decode_server_state(lanlink::transport::local_pipe_request({protocol::LocalCommand::server_profiles,false,false,protocol::encode_server_request({})}).payload).connection_epoch;}catch(const std::exception&){}
         }
         auto response=lanlink::transport::local_pipe_request(epoch?protocol::scope_local_request(epoch,request):request);
-        if(epoch)response=protocol::unwrap_scoped_response(command,response);
+        if (epoch)
+            response = protocol::unwrap_scoped_response(request.command, response);
         std::cout << "LanLink " << lanlink::core::component_name(
             lanlink::core::Component::ui) << " " << lanlink::core::project_version() << '\n';
         if(command==protocol::LocalCommand::server_profiles) {
@@ -269,22 +332,52 @@ int run_cli(const int argc, wchar_t* argv[]) {
             std::cout<<"auto connect: "<<state.auto_connect<<'\n';
             if(!state.store_error.empty())std::cout<<"profile store error: "<<state.store_error<<"\nvalid backup: "<<state.can_restore_backup<<"\nRecovery: server-reload, server-restore --confirm, or server-reset --confirm. Device files are retained.\n";
             for(const auto& p:state.profiles)std::cout<<p.id<<" "<<p.name<<" "<<p.host<<":"<<p.port<<" registered="<<p.has_credential<<" pin="<<p.public_key_pin<<'\n';
-        } else if(request.command==protocol::LocalCommand::network_management) {
+        } else if (request.command == protocol::LocalCommand::network_use) {
+            const auto state = protocol::decode_network_use_snapshot(response.payload);
+            std::cout << "supported=" << state.supported << " fresh=" << state.fresh
+                      << " age_ms=" << (state.age_ms ? std::to_string(*state.age_ms) : "unknown") << '\n';
+            if (!state.store_error.empty())
+                std::cout << "preferences error: " << state.store_error << '\n';
+            for (const auto &e : state.networks)
+                std::cout << hex_id(e.info.network.network_id)
+                          << " status=" << protocol::network_use_state_name(e.state)
+                          << " enabled=" << e.enabled << " automatic=" << e.automatic << " address="
+                          << (e.info.own_address ? lanlink::ui::format_ipv4(e.info.own_address) : "-")
+                          << " online=" << e.info.online_members << "/" << e.info.network.member_count
+                          << " name=" << e.info.network.name << '\n';
+        } else if (request.command == protocol::LocalCommand::network_management) {
             const auto result=protocol::decode_management_result(response.payload);std::cout<<protocol::network_result_code_name(result.code)<<" revision="<<result.policy.revision<<" managed="<<result.policy.managed<<" hubs="<<result.policy.hubs.size()<<" rules="<<result.policy.rules.size()<<" routes="<<result.policy.routes.size()<<'\n';
             for(const auto& e:result.audit_events)std::cout<<e.sequence<<" "<<protocol::audit_kind_name(e.kind)<<" "<<hex_id(e.actor)<<" "<<protocol::network_result_code_name(e.result)<<'\n';
             if(result.code!=protocol::NetworkResultCode::success)return EXIT_FAILURE;
-        } else if(request.command==protocol::LocalCommand::routing_options) {
+        } else if (request.command == protocol::LocalCommand::routing_options) {
             if(response.payload.size()!=2)throw std::runtime_error("invalid routing response");std::cout<<"accept routes: "<<(response.payload[0]==std::byte{1})<<"\ngateway forwarding: "<<(response.payload[1]==std::byte{1})<<"\nApplies until service restart; approved private subnets only.\n";
         } else if (request.command == protocol::LocalCommand::user_access) {
             const auto result=protocol::decode_access_result(response.payload);
             std::cout << protocol::network_result_code_name(result.code) << '\n';
             if (result.code!=protocol::NetworkResultCode::success) return EXIT_FAILURE;
-            if(result.action>=protocol::AccessAction::device_name)std::cout<<"Device name: "<<result.text<<'\n';
+            if (result.action == protocol::AccessAction::device_name ||
+                result.action == protocol::AccessAction::device_rename)
+                std::cout << "Device name: " << result.text << '\n';
             else if(result.action>=protocol::AccessAction::invite_issue) {
                 if(!result.secret.empty()) std::cout << "Invitation link: " << result.secret << "\nInvitation code: " << result.text << '\n';
             } else {
                 std::cout << "Account: " << result.text << " " << hex_id(result.account_id) << '\n';
                 if (!result.secret.empty()) std::cout << "Enrollment code (5 minutes, one use): " << result.secret << '\n';
+            }
+            if (result.action == protocol::AccessAction::invitation_list)
+                for (const auto &i : result.invitations)
+                    std::cout << hex_id(i.id) << " created="
+                              << (i.created_at_ms ? std::to_string(*i.created_at_ms) : "unknown")
+                              << " expires=" << i.expires_at_ms
+                              << " maximum=" << (i.maximum_uses ? std::to_string(*i.maximum_uses) : "unknown")
+                              << " remaining=" << i.remaining_uses << " revoked=" << i.revoked << '\n';
+            if (result.action == protocol::AccessAction::member_activity) {
+                for (const auto &d : result.devices)
+                    std::cout << hex_id(d.device_id) << " " << d.label
+                              << " address=" << lanlink::ui::format_ipv4(d.ipv4_address)
+                              << " online=" << d.online << " active=" << d.active << " pending=" << d.pending
+                              << '\n';
+                return EXIT_SUCCESS;
             }
             for (const auto& device:result.devices) std::cout << hex_id(device.device_id) << " " << device.label << (device.revoked ? " [revoked]" : "") << (result.action==protocol::AccessAction::member_directory ? " / "+std::to_string(device.ipv4_address)+(device.online?" [online]":" [offline]")+(device.pending?" [pending]":"") : "") << '\n';
         } else if (command == protocol::LocalCommand::status) {

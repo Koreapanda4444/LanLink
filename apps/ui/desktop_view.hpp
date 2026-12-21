@@ -52,6 +52,10 @@ class DesktopView {
     void render_updates();
     void apply_snapshot(const NetworkSnapshot& state, std::chrono::steady_clock::time_point now);
     void render_workspace(const NetworkSnapshot& state, std::chrono::steady_clock::time_point now);
+    void choose_network(std::optional<protocol::NetworkId>);
+    void render_network_list(const NetworkSnapshot &, std::chrono::steady_clock::time_point);
+    void render_invitations(const NetworkSnapshot &);
+    void render_peer_diagnostics(const NetworkSnapshot &);
     void render_network(const NetworkSnapshot& state, const protocol::NetworkSummary* selected,
                         std::chrono::steady_clock::time_point now);
     void render_settings(const NetworkSnapshot& state);
@@ -82,6 +86,13 @@ class DesktopView {
     std::uint64_t operation_generation_ = 0, access_generation_ = 0;
     lanlink::protocol::NetworkId invitation_network_{};
     std::string invitation_link_, invitation_code_;
+    bool invitations_open_ = false, invitations_visible_ = false;
+    protocol::NetworkId invitations_target_{};
+    int invitation_duration_ = 1, invitation_seconds_ = 900, invitation_uses_ = 1;
+    std::optional<auth::DeviceId> revoke_invitation_;
+    bool revoke_all_invitations_ = false;
+    std::optional<auth::DeviceId> diagnostic_peer_;
+    protocol::NetworkId diagnostic_network_{};
     std::optional<lanlink::protocol::AccessResult> account_;
     std::array<char, 129> account_name_{};
     std::array<char, 129> device_name_input_{};

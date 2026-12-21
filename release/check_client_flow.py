@@ -1,6 +1,7 @@
 """Exercise two private relays and a native client service on an isolated Linux runner."""
 import argparse
 import hashlib
+import ipaddress
 import os
 from pathlib import Path
 import re
@@ -122,6 +123,32 @@ def check(relay, service, cli):
             if '작업용 PC / 이름 변경' not in control('member-names', network):
                 raise RuntimeError('Network member directory omitted the renamed device')
             wait(lambda: network in control('list'), 'Created network was not restored to the client')
+            other_network = re.findall(r'\b[0-9a-f]{32}\b', control('create', 'Independent network'))[-1]
+            def network_line(identifier):
+                return next((line for line in control('network-usage').splitlines() if line.startswith(identifier+' ')), '')
+            def active(identifier):
+                return 'status=Network connected ' in network_line(identifier)
+            wait(lambda: active(network) and active(other_network), 'Joined networks did not both activate')
+            original_ip = re.search(r'address=([0-9.]+)', network_line(network))[1]
+            other_ip = re.search(r'address=([0-9.]+)', network_line(other_network))[1]
+            def configured(address):
+                return bool(re.search(r'\binet '+re.escape(address)+r'/', run(['ip', '-o', '-4', 'addr', 'show'])))
+            wait(lambda: configured(original_ip) and configured(other_ip), 'TUN addresses were not configured')
+            control('network-off', network)
+            wait(lambda: not configured(original_ip), 'Disabled network retained its TUN address')
+            route = str(ipaddress.ip_network(original_ip+'/24', strict=False))
+            if route in run(['ip', '-4', 'route', 'show', 'table', 'main']):
+                raise RuntimeError('Disabled network retained its route')
+            if not connected() or not configured(other_ip) or network not in control('list'):
+                raise RuntimeError('Disabling one network disconnected the Relay, another network or membership')
+            if 'online=0 active=0' not in control('member-activity', network):
+                raise RuntimeError('Disabled member still appeared online in that network')
+            control('network-on', network)
+            wait(lambda: active(network) and configured(original_ip), 'Network reactivation did not restore the same IP')
+            control('network-auto', network, 'off')
+            if not configured(original_ip):
+                raise RuntimeError('Changing automatic activation disconnected the current network')
+            control('network-off', other_network)
             before = field(control('server-list'), 'epoch')
             control('server-edit', first, 'Renamed server', '127.0.0.1', str(servers[0][1]), servers[0][2])
             if field(control('server-list'), 'epoch') != before:
@@ -148,6 +175,12 @@ def check(relay, service, cli):
                 raise RuntimeError('Disabled startup connection was ignored')
             control('server-connect', first)
             wait(connected, 'Explicit connection was blocked by startup preference')
+            wait(lambda: 'status=Network disconnected ' in network_line(network) and 'status=Network disconnected ' in network_line(other_network), 'Network activation preferences were lost after restart')
+            if configured(original_ip) or configured(other_ip):
+                raise RuntimeError('A disabled or nonautomatic network regained an address after restart')
+            control('network-auto', network, 'on')
+            control('network-on', network)
+            wait(lambda: active(network) and configured(original_ip), 'Manual activation after restart failed')
             control('stop')
             client.wait(timeout=15)
             index = owner/'profiles'/'servers.state'
@@ -219,6 +252,15 @@ def check(relay, service, cli):
             wait(lambda: network in control('list'), 'Membership was not restored after switching servers')
             if '작업용 PC / 이름 변경' not in control('device-name'):
                 raise RuntimeError('Device name was lost after a server switch')
+            wait(lambda: 'status=Network disconnected ' in network_line(other_network), 'Server switching lost the explicit network disable')
+            private_link = field(control('invite-link', network, '300', '2'), 'Invitation link')
+            issued = control('invite-list', network)
+            record = next((line for line in issued.splitlines() if 'maximum=2 remaining=2 revoked=0' in line), '')
+            if not record or private_link.split('/')[-1] in issued:
+                raise RuntimeError('Configurable invitation history was missing or exposed its secret')
+            control('revoke-invite', network, record.split()[0])
+            if not any(line.startswith(record.split()[0]) and 'revoked=1' in line for line in control('invite-list', network).splitlines()):
+                raise RuntimeError('Individual invitation revocation was not retained')
             link = field(control('invite-link', network), 'Invitation link')
             invitation = run([relay, '--device-invite', servers[0][0], '127.0.0.1', str(servers[0][1]), link])
             control('stop')
@@ -247,7 +289,7 @@ def check(relay, service, cli):
             control('stop')
             if client.wait(timeout=15) != 0:
                 raise RuntimeError('Client did not finish shutdown')
-            print('Native Linux service: enrollment, verified address moves, certificate renewal/key rotation/replacement, separate startup preference, corrupt profile IPC/recovery, preserved device files, isolated server switching, invitation consent, native TUN and crash recovery passed')
+            print('Native Linux service: enrollment, verified address moves, certificate renewal/key rotation/replacement, separate startup preference, corrupt profile IPC/recovery, preserved device files, isolated server switching, invitation consent, native TUN routes, per-network activation/persistence, scoped invitation management and crash recovery passed')
         except BaseException:
             for log in logs:
                 log.flush()

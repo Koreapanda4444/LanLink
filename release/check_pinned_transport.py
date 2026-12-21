@@ -18,6 +18,7 @@ def run(arguments, **kwargs):
 def check(executable):
     with tempfile.TemporaryDirectory(prefix='ll-pinned-') as temporary:
         for mode, host in [('quic', '127.0.0.1'), ('quic', 'localhost'), ('recover', '127.0.0.1'),
+                           ('activation', '127.0.0.1'), ('activation-tcp', '127.0.0.1'), ('activation-legacy', '127.0.0.1'),
                            ('wrong-pin', '127.0.0.1'), ('wrong-host', '127.0.0.1'),
                            ('wrong-purpose', '127.0.0.1'), ('expired', '127.0.0.1')]:
             root = Path(temporary)/f'{mode}-{host}'

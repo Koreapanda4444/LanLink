@@ -11,6 +11,7 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     list(PREPEND VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_LIST_DIR}/cmake/triplets")
 endif()
 
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/vcpkg.json")
 file(READ "${CMAKE_CURRENT_LIST_DIR}/vcpkg.json" LANLINK_PRODUCT_MANIFEST)
 string(JSON LANLINK_PRODUCT_VERSION GET "${LANLINK_PRODUCT_MANIFEST}" version-string)
 project(LanLink VERSION "${LANLINK_PRODUCT_VERSION}" LANGUAGES CXX)
@@ -269,6 +270,10 @@ lanlink_enable_warnings(lanlink_updates)
 
 option(LANLINK_BUILD_RELEASE_CHECKS "Build non-installed native release checks" OFF)
 if(LANLINK_BUILD_RELEASE_CHECKS)
+    add_executable(lanlink_network_controls_check release/check_network_controls.cpp apps/ui/peer_diagnostics.cpp)
+    target_include_directories(lanlink_network_controls_check PRIVATE apps/ui)
+    target_link_libraries(lanlink_network_controls_check PRIVATE lanlink_relay_domain lanlink_core ${LANLINK_SQLITE_TARGET})
+    lanlink_enable_warnings(lanlink_network_controls_check)
     add_executable(lanlink_device_names_check release/check_device_names.cpp)
     target_link_libraries(lanlink_device_names_check PRIVATE lanlink_relay_domain)
     lanlink_enable_warnings(lanlink_device_names_check)
@@ -306,6 +311,10 @@ set(LANLINK_DESKTOP_SOURCES
     apps/ui/desktop_updates.cpp
     apps/ui/desktop_view.cpp
     apps/ui/desktop_network.cpp
+    apps/ui/desktop_network_list.cpp
+    apps/ui/desktop_invitations.cpp
+    apps/ui/peer_diagnostics.cpp
+    apps/ui/desktop_peer_diagnostics.cpp
     apps/ui/desktop_state.cpp
     apps/ui/desktop_dialogs.cpp
     apps/ui/desktop_style.cpp

@@ -1,9 +1,9 @@
 #pragma once
-#include "network_model.hpp"
 #include "format.hpp"
 #include "lanlink/protocol/device_name.hpp"
-#include <imgui.h>
+#include "snapshot_helpers.hpp"
 #include <algorithm>
+#include <imgui.h>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -51,22 +51,6 @@ inline std::string computer_name() {
         name = "LanLink device";
     }
     return name;
-}
-inline const protocol::AccountDevice*
-member_display(const NetworkSnapshot& state, const protocol::NetworkId& network, const auth::DeviceId& id) {
-    if (state.member_directory && state.member_directory->network_id == network)
-        for (const auto& d : state.member_directory->devices)
-            if (d.device_id == id)
-                return &d;
-    return nullptr;
-}
-inline std::string device_display_name(const NetworkSnapshot& state, const protocol::NetworkId& network,
-                                       const auth::DeviceId& id) {
-    if (const auto* d = member_display(state, network, id); d && !d->label.empty())
-        return d->label;
-    if (id == state.activity.device_id && !state.device_name.empty())
-        return state.device_name;
-    return hex_id(id).substr(0, 10);
 }
 inline void device_tooltip(const NetworkSnapshot& state, const protocol::NetworkId& network,
                            const auth::DeviceId& id) {

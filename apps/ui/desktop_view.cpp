@@ -1,8 +1,9 @@
 #include "desktop_view.hpp"
 #include "design.hpp"
+#include "device_display.hpp"
 #include "lanlink/protocol/game_profiles.hpp"
-#include "lanlink/protocol/network_workflow.hpp"
 #include "lanlink/protocol/network_overview.hpp"
+#include "lanlink/protocol/network_workflow.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <string_view>
@@ -47,6 +48,7 @@ void DesktopView::render() {
     render_settings(state);
     render_diagnostics(state);
     render_network_dialogs(state);
+    render_invitations(state);
     render_updates();
     ImGui::End();
 }
@@ -180,27 +182,10 @@ void DesktopView::render_workspace(const NetworkSnapshot& state, std::chrono::st
     ImGui::EndDisabled();
     ImGui::SetCursorScreenPos(ImVec2(top.x, top.y + design::px(120)));
 
-    const auto selected =
-        std::find_if(state.networks.begin(), state.networks.end(),
-                     [&](const auto& network) { return selected_ && network.network_id == *selected_; });
-    ImGui::AlignTextToFramePadding();
-    design::emphasis(tr("Network"));
-    if (!state.networks.empty()) {
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo("##networks", selected != state.networks.end() ? selected->name.c_str()
-                                                                             : tr("Your networks"))) {
-            for (const auto& network : state.networks)
-                if (ImGui::Selectable(network.name.c_str(), selected_ == network.network_id)) {
-                    selected_ = network.network_id;
-                    attempt([&] {
-                        networks_.submit(protocol::LocalCommand::peers,
-                                         protocol::encode_network_selection_request({network.network_id}));
-                    });
-                }
-            ImGui::EndCombo();
-        }
-    }
+    render_network_list(state, now);
+    const auto selected = std::find_if(state.networks.begin(), state.networks.end(), [&](const auto &n) {
+        return selected_ && n.network_id == *selected_;
+    });
     if (ImGui::BeginChild("workspace", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()),
                           ImGuiChildFlags_Borders)) {
         if (state.servers && !state.servers->store_error.empty()) {

@@ -175,6 +175,7 @@ void DesktopView::render_diagnostics(const NetworkSnapshot& state) {
     bool diagnostics_visible = true;
     if (ImGui::BeginPopupModal(tr("Diagnostics"), &diagnostics_visible,
                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        render_peer_diagnostics(state);
         if (!state.error.empty())
             ImGui::TextWrapped("%s", state.error.c_str());
         if (!state.service_error.empty())

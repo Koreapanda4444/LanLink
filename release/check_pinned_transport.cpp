@@ -1,12 +1,13 @@
 // Private loopback fixture; never installed or packaged with the product.
-#include "lanlink/transport/quic.hpp"
-#include "lanlink/transport/tls.hpp"
+#include "check_network_activation.hpp"
 #include "lanlink/core/logger.hpp"
 #include "lanlink/relay/network_control_channel.hpp"
-#include <chrono>
-#include <iostream>
+#include "lanlink/transport/quic.hpp"
+#include "lanlink/transport/tls.hpp"
 #include <atomic>
+#include <chrono>
 #include <exception>
+#include <iostream>
 #include <thread>
 #ifndef _WIN32
 #include <csignal>
@@ -34,6 +35,7 @@ int main(int argc,char** argv) {
         options.identity_file=root/"client.identity";options.auth_token_file=server_options.auth_token_file;
         options.server_public_key_pin=transport::server_public_key_fingerprint(server_options.certificate_file);
         if(mode=="wrong-pin")options.server_public_key_pin[0]=options.server_public_key_pin[0]=='0'?'1':'0';
+        options.force_tls = mode == "activation-tcp";
         options.handshake_timeout=1500ms;options.authentication_timeout=2s;
         options.tcp_probe_interval=300ms;options.reconnect_initial_delay=100ms;
         transport::QuicRelayClient client(options,logger);
@@ -52,15 +54,26 @@ int main(int argc,char** argv) {
                 if(!client.running() && state.last_error.find("certificate")!=std::string::npos && state.reconnects==0 && !state.tcp_fallback){passed=true;break;}
             }else if(state.authenticated) {
                 if(mode=="recover" && state.tcp_fallback && !saw_tcp){saw_tcp=true;server.enable_quic();}
-                if(!state.tcp_fallback && (mode!="recover" || saw_tcp)){passed=true;break;}
+                if ((!state.tcp_fallback || mode == "activation-tcp") && (mode != "recover" || saw_tcp)) {
+                    passed = true;
+                    break;
+                }
             }
             std::this_thread::sleep_for(20ms);
         }
+        if (passed && mode.starts_with("activation"))
+            check_network_activation(root, options, client, logger, mode == "activation-legacy");
         client.stop();worker.request_stop();worker.join();server.stop();
         if(worker_error)std::rethrow_exception(worker_error);
         if(blocked && !certificate_rejected.load())throw std::runtime_error("Certificate rejection was not propagated to the service caller");
         if(!passed)throw std::runtime_error("Pinned transport expectation failed: "+client.diagnostics().last_error);
-        std::cout<<mode<<": verified "<<(blocked?"blocked before fallback":saw_tcp?"TLS fallback then QUIC recovery":"QUIC authentication")<<'\n';
+        std::cout << mode << ": verified "
+                  << (blocked ? "blocked before fallback"
+                      : mode.starts_with("activation")
+                          ? "two-network encrypted IPv4, activation isolation and compatibility"
+                      : saw_tcp ? "TLS fallback then QUIC recovery"
+                                : "QUIC authentication")
+                  << '\n';
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

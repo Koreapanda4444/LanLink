@@ -1,4 +1,5 @@
 #include "desktop_view.hpp"
+#include "device_display.hpp"
 #include <algorithm>
 
 namespace lanlink::ui {
@@ -22,12 +23,31 @@ void DesktopView::poll_background() {
             if(current.diagnostics && current.diagnostics->authenticated && current.device_names_supported) {
                 protocol::AccessRequest names;names.action=protocol::AccessAction::device_name;
                 networks_.submit(protocol::LocalCommand::user_access,protocol::encode_access_request(names));
-                if(selected_){names.action=protocol::AccessAction::member_directory;names.network_id=*selected_;networks_.submit(protocol::LocalCommand::user_access,protocol::encode_access_request(names));}
+                if (selected_) {
+                    const auto *usage = network_use_entry(current, *selected_);
+                    if (!usage || usage->info.membership == protocol::NetworkResultCode::success) {
+                        names.action = current.usage && current.usage->supported
+                                           ? protocol::AccessAction::member_activity
+                                           : protocol::AccessAction::member_directory;
+                        names.network_id = *selected_;
+                        networks_.submit(protocol::LocalCommand::user_access,
+                                         protocol::encode_access_request(names));
+                    }
+                }
             }
-            if (selected_)
+            const auto *selected_usage = selected_ ? network_use_entry(current, *selected_) : nullptr;
+            if (selected_ && (!selected_usage || selected_usage->state == protocol::NetworkUseState::active))
                 networks_.submit(protocol::LocalCommand::peers,
                                  protocol::encode_network_selection_request({*selected_}));
             networks_.submit(protocol::LocalCommand::list, protocol::encode_network_list_request());
+            networks_.submit(protocol::LocalCommand::network_use, protocol::encode_network_use_request({}));
+            if (invitations_visible_ && current.invitations_supported && current.diagnostics &&
+                current.diagnostics->authenticated) {
+                protocol::AccessRequest q;
+                q.action = protocol::AccessAction::invitation_list;
+                q.network_id = invitations_target_;
+                networks_.submit(protocol::LocalCommand::user_access, protocol::encode_access_request(q));
+            }
         });
         next_diagnostics_ = now + std::chrono::seconds{2};
     }
@@ -99,6 +119,10 @@ void DesktopView::apply_snapshot(const NetworkSnapshot& state, std::chrono::stea
             enrollment_code_.clear();
             invitation_link_.clear();
             invitation_code_.clear();
+            invitations_target_ = {};
+            invitations_visible_ = false;
+            diagnostic_peer_.reset();
+            diagnostic_network_ = {};
             close_create_ = true;
             close_join_ = true;
             close_confirmation_ = true;
@@ -126,7 +150,7 @@ void DesktopView::apply_snapshot(const NetworkSnapshot& state, std::chrono::stea
     }
     if (selection_hint_ && std::any_of(state.networks.begin(), state.networks.end(),
                                        [&](const auto& n) { return n.network_id == *selection_hint_; })) {
-        selected_ = selection_hint_;
+        choose_network(selection_hint_);
         selection_hint_.reset();
     }
     if (state.access_generation != access_generation_ && state.access) {
@@ -150,11 +174,9 @@ void DesktopView::apply_snapshot(const NetworkSnapshot& state, std::chrono::stea
     }
     if (selected_ && std::none_of(state.networks.begin(), state.networks.end(),
                                   [&](const auto& network) { return network.network_id == *selected_; }))
-        selected_.reset();
+        choose_network(std::nullopt);
     if (!selected_ && !state.networks.empty()) {
-        selected_ = state.networks.front().network_id;
-        networks_.submit(protocol::LocalCommand::peers,
-                         protocol::encode_network_selection_request({*selected_}));
+        choose_network(state.networks.front().network_id);
     }
     if (state.diagnostics && state.diagnostics_generation != last_diagnostics_generation_) {
         const auto& current = *state.diagnostics;

@@ -536,8 +536,10 @@ void ManagementPanel::draw(NetworkModel& model, const NetworkSnapshot& state,
     const bool manager = owner || (current && current->policy.managed &&
                                    policy_role(current->policy, own) == AccessRole::administrator);
     const bool fresh = current && now - state.management_updated_at < std::chrono::seconds(6) &&
-                       state.peers && state.peers->network_id == network_ &&
-                       now - state.peers_updated_at < std::chrono::seconds(6);
+                       ((state.peers && state.peers->network_id == network_ &&
+                         now - state.peers_updated_at < std::chrono::seconds(6)) ||
+                        (network_catalog_fresh(state, now) && network_use_entry(state, network_) &&
+                         network_use_entry(state, network_)->info.membership == NetworkResultCode::success));
     const bool stale = current && draft_.revision != current->policy.revision;
     ImGui::TextUnformatted(selected.name.c_str());
     ImGui::SameLine();
@@ -558,6 +560,10 @@ void ManagementPanel::draw(NetworkModel& model, const NetworkSnapshot& state,
     if (peers)
         for (const auto& peer : peers->peers)
             devices.push_back(peer.device_id);
+    if (state.member_directory && state.member_directory->network_id == network_)
+        for (const auto &d : state.member_directory->devices)
+            if (!d.pending && std::find(devices.begin(), devices.end(), d.device_id) == devices.end())
+                devices.push_back(d.device_id);
     const View view{state,   selected, draft_,    language, own,    peers,
                     devices, current,  connected, owner,    manager};
     bool show_preview = false, show_local = false;
