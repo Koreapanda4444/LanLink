@@ -1,4 +1,6 @@
+#include "lanlink/client/network_preferences.hpp"
 #include "lanlink/platform/service_runtime.hpp"
+#include "lanlink/protocol/network_usage.hpp"
 #include "profile_controller.hpp"
 
 #include "lanlink/core/config.hpp"
@@ -49,7 +51,13 @@ void run_runtime_impl(const lanlink::core::RuntimeConfig& config,
 #ifndef _WIN32
     if(config.gateway_forwarding)throw std::runtime_error("Gateway forwarding is available on Windows.");
 #endif
+    auto network_preferences = std::make_shared<lanlink::client::NetworkPreferences>(
+        config.device_identity_file.string() + ".networks.state");
     lanlink::transport::QuicClientOptions options;
+    options.network_enabled = [network_preferences](const auto &id) {
+        return network_preferences->enabled(id);
+    };
+    options.network_session_reset = [network_preferences] { network_preferences->session_reset(); };
     const auto bootstrap=lanlink::auth::resolve_bootstrap(config,lanlink::transport::fetch_directory,
         static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()));
     if(!bootstrap.error.empty()) logger.warning(bootstrap.error);
@@ -116,6 +124,7 @@ void run_runtime_impl(const lanlink::core::RuntimeConfig& config,
     std::atomic_bool accept_routes=config.accept_routed_subnets,forward=config.gateway_forwarding;
 
     std::exception_ptr adapter_error;
+    std::mutex network_sync_mutex;
 
     try {
         controller.activate([&](
@@ -163,7 +172,66 @@ void run_runtime_impl(const lanlink::core::RuntimeConfig& config,
                 break;
             }
             case protocol::LocalCommand::user_access: {
-                payload=protocol::encode_access_result(client.access_request(protocol::decode_access_request(request.payload)));
+                const auto access = protocol::decode_access_request(request.payload);
+                if (access.action == protocol::AccessAction::network_activation)
+                    throw std::invalid_argument(
+                        "Use per-network controls to preserve activation preferences");
+                payload = protocol::encode_access_result(client.access_request(access));
+                break;
+            }
+            case protocol::LocalCommand::network_use: {
+                std::lock_guard synchronize(network_sync_mutex);
+                const auto q = protocol::decode_network_use_request(request.payload);
+                if (q.action == protocol::NetworkUseAction::set_enabled ||
+                    q.action == protocol::NetworkUseAction::set_automatic) {
+                    const auto state = client.network_usage();
+                    if (!state.supported)
+                        throw std::runtime_error(
+                            "This Relay does not support per-network activation control");
+                    const auto found =
+                        std::find_if(state.networks.begin(), state.networks.end(), [&](const auto &e) {
+                            return e.info.network.network_id == q.network_id;
+                        });
+                    if (found == state.networks.end())
+                        throw std::runtime_error("Network membership changed. Refresh before retrying.");
+                    if (q.action == protocol::NetworkUseAction::set_enabled) {
+                        network_preferences->set_enabled(q.network_id, q.value);
+                        if (!q.value) {
+                            network.synchronize(session.snapshot());
+                            path.quiesce_network(q.network_id);
+                        }
+                        try {
+                            const auto result = client.set_network_active(q.network_id, q.value);
+                            network.synchronize(session.snapshot());
+                            if (result.code != protocol::NetworkResultCode::success)
+                                throw std::runtime_error(
+                                    std::string(protocol::network_result_code_name(result.code)));
+                            if (q.value)
+                                path.resume_network(q.network_id);
+                        } catch (...) {
+                            network.synchronize(session.snapshot());
+                            throw;
+                        }
+                    } else
+                        network_preferences->set_automatic(q.network_id, q.value);
+                } else if (q.action == protocol::NetworkUseAction::reload)
+                    network_preferences->reload();
+                else if (q.action == protocol::NetworkUseAction::restore_backup)
+                    network_preferences->restore_backup();
+                if (q.action == protocol::NetworkUseAction::reload ||
+                    q.action == protocol::NetworkUseAction::restore_backup) {
+                    network.synchronize(session.snapshot());
+                    for (const auto &e : client.network_usage().networks)
+                        if (network_preferences->enabled(e.info.network.network_id))
+                            path.resume_network(e.info.network.network_id);
+                        else
+                            path.quiesce_network(e.info.network.network_id);
+                }
+                auto state = client.network_usage();
+                state.store_error = network_preferences->error();
+                for (auto &e : state.networks)
+                    e.automatic = network_preferences->preference(e.info.network.network_id).automatic;
+                payload = protocol::encode_network_use_snapshot(state);
                 break;
             }
             case protocol::LocalCommand::create: {
@@ -288,7 +356,13 @@ void run_runtime_impl(const lanlink::core::RuntimeConfig& config,
         while (!hooks.stop_requested() && !session.finished()) {
             try {
                 controller.join_pending(client);
-                network.synchronize(session.snapshot());
+                {
+                    std::lock_guard synchronize(network_sync_mutex);
+                    const auto snapshot = session.snapshot();
+                    network.synchronize(snapshot);
+                    for (const auto &n : snapshot.networks)
+                        path.resume_network(n.peers.network_id);
+                }
                 if (const auto error = network.pump_error()) {
                     adapter_error = error;
                     break;

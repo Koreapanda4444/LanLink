@@ -10,33 +10,34 @@
 #include "lanlink/transport/tls.hpp"
 #include "quic_common.hpp"
 
+#include "lanlink/protocol/ipv4_fanout.hpp"
+#include "lanlink/transport/reconnect.hpp"
+#include "lanlink/transport/relay_pool.hpp"
+#include "server_certificate.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <new>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
-#include <utility>
-#include <vector>
-#include "lanlink/transport/relay_pool.hpp"
-#include "lanlink/protocol/ipv4_fanout.hpp"
-#include "lanlink/transport/reconnect.hpp"
-#include "server_certificate.hpp"
-#include <cstdlib>
-#include <deque>
-#include <map>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <variant>
+#include <vector>
 
 namespace lanlink::transport {
 using namespace quic_detail;
@@ -303,16 +304,246 @@ public:
     }
     [[nodiscard]] protocol::AccessResult access_request(const protocol::AccessRequest& request,
         const std::chrono::milliseconds timeout) {
-        const auto required=request.action>=protocol::AccessAction::device_name ? protocol::Capability::device_names :
-                (request.action>=protocol::AccessAction::invite_issue && request.action<=protocol::AccessAction::invite_revoke) ? protocol::Capability::invitation_codes :
-                request.action>=protocol::AccessAction::password_set ? protocol::Capability::password_networks : protocol::Capability::user_accounts;
+        const auto required = protocol::access_capability(request.action);
         if (!await_capability(required,timeout))
             throw std::runtime_error("This relay does not support the requested access feature.");
         const auto frame=request_control(protocol::MessageType::user_access_request,
             protocol::encode_access_request(request),protocol::NetworkOperation::list,timeout);
         const auto result=protocol::decode_access_result(frame.payload);
-        if (result.action!=request.action || (request.action==protocol::AccessAction::member_directory && result.network_id!=request.network_id)) throw std::runtime_error("access response action mismatch");
+        if (result.action != request.action || (request.action >= protocol::AccessAction::member_directory &&
+                                                request.action != protocol::AccessAction::network_catalog &&
+                                                result.network_id != request.network_id))
+            throw std::runtime_error("access response action mismatch");
         return result;
+    }
+
+    bool desired_network_locked(const protocol::NetworkId &id) const {
+        if (options_.network_enabled) {
+            try {
+                return options_.network_enabled(id);
+            } catch (...) {
+                return false;
+            }
+        }
+        const auto i = activation_preferences_.find(id);
+        return i == activation_preferences_.end() || i->second;
+    }
+    bool network_enabled_locked(const protocol::NetworkId &id) const {
+        if (!desired_network_locked(id))
+            return false;
+        if (options_.enable_capability_negotiation && !capabilities_received_)
+            return !options_.network_enabled;
+        return !negotiated_capabilities_.supports(protocol::Capability::network_activation) ||
+               active_networks_.contains(id);
+    }
+    bool accept_network_state_locked(const protocol::NetworkId &id) const {
+        return desired_network_locked(id) &&
+               (!capabilities_received_ || network_enabled_locked(id) || activating_networks_.contains(id));
+    }
+    void discard_network_locked(const protocol::NetworkId &id) {
+        active_networks_.erase(id);
+        activating_networks_.erase(id);
+        network_keys_.erase(id);
+        peer_states_.erase(id);
+        policy_leases_.erase(id);
+        peer_revisions_.erase(id);
+        std::erase_if(candidate_inbox_, [&](const auto &x) { return x.network_id == id; });
+    }
+    protocol::AccessResult set_network_active(const protocol::NetworkId &id, bool enabled,
+                                              std::chrono::milliseconds timeout) {
+        if (!options_.network_enabled) {
+            std::lock_guard lock(peer_state_mutex_);
+            activation_preferences_[id] = enabled;
+        }
+        return apply_network_activation(id, enabled, timeout);
+    }
+    protocol::AccessResult apply_network_activation(const protocol::NetworkId &id, bool enabled,
+                                                    std::chrono::milliseconds timeout) {
+        std::lock_guard operation(activation_mutex_);
+        protocol::AccessResult result;
+        result.action = protocol::AccessAction::network_activation;
+        result.network_id = id;
+        {
+            std::lock_guard lock(peer_state_mutex_);
+            if (desired_network_locked(id) != enabled) {
+                result.code = protocol::NetworkResultCode::conflict;
+                return result;
+            }
+            if (!enabled)
+                discard_network_locked(id);
+            else
+                activating_networks_.insert(id);
+        }
+        if (!enabled) {
+            std::lock_guard lock(event_queue_mutex_);
+            std::erase_if(event_queue_, [&](const auto &e) {
+                const auto *p = std::get_if<protocol::ForwardedNetworkPacket>(&e.message);
+                return p && p->packet.network_id == id;
+            });
+        }
+        try {
+            protocol::AccessRequest request;
+            request.action = protocol::AccessAction::network_activation;
+            request.network_id = id;
+            request.active = enabled;
+            result = access_request(request, timeout);
+            if (result.code == protocol::NetworkResultCode::success && enabled) {
+                const auto state = fetch_peer_state(id, timeout);
+                if (state.code != protocol::NetworkResultCode::success)
+                    result.code = state.code;
+            }
+            std::lock_guard lock(peer_state_mutex_);
+            activating_networks_.erase(id);
+            if (result.code == protocol::NetworkResultCode::success &&
+                desired_network_locked(id) == enabled && authenticated_.load()) {
+                if (enabled)
+                    active_networks_.insert(id);
+                activation_errors_.erase(id);
+                for (auto &info : activation_catalog_)
+                    if (info.network.network_id == id)
+                        info.active = enabled;
+            } else {
+                discard_network_locked(id);
+                activation_errors_[id] = result.code;
+                if (result.code == protocol::NetworkResultCode::success)
+                    result.code = protocol::NetworkResultCode::conflict;
+            }
+        } catch (...) {
+            std::lock_guard lock(peer_state_mutex_);
+            discard_network_locked(id);
+            activation_errors_[id] = protocol::NetworkResultCode::internal_error;
+            throw;
+        }
+        return result;
+    }
+    protocol::NetworkUseSnapshot network_usage() const {
+        std::lock_guard lock(peer_state_mutex_);
+        protocol::NetworkUseSnapshot out;
+        out.supported = negotiated_capabilities_.supports(protocol::Capability::network_activation);
+        const auto now = std::chrono::steady_clock::now();
+        if (activation_refreshed_ != std::chrono::steady_clock::time_point{})
+            out.age_ms = static_cast<std::uint64_t>(
+                (std::max)(std::int64_t{0},
+                           std::chrono::duration_cast<std::chrono::milliseconds>(now - activation_refreshed_)
+                               .count()));
+        out.fresh = authenticated_.load() && out.age_ms && *out.age_ms < 6000;
+        for (const auto &info : activation_catalog_) {
+            protocol::NetworkUseEntry e;
+            e.info = info;
+            e.enabled = desired_network_locked(info.network.network_id);
+            const auto peers = peer_states_.find(info.network.network_id);
+            const auto key = network_keys_.find(info.network.network_id);
+            const auto error = activation_errors_.find(info.network.network_id);
+            using S = protocol::NetworkUseState;
+            if (error != activation_errors_.end() && authenticated_.load()) {
+                e.state = error->second == protocol::NetworkResultCode::permission_denied ? S::forbidden
+                          : error->second == protocol::NetworkResultCode::pending_approval
+                              ? S::pending_approval
+                              : S::error;
+                e.error = std::string(protocol::network_result_code_name(error->second));
+            } else if (!e.enabled)
+                e.state = !authenticated_.load() ? S::inactive
+                          : !out.supported       ? S::unsupported
+                          : info.active          ? S::disconnecting
+                                                 : S::inactive;
+            else if (!authenticated_.load())
+                e.state = S::awaiting_server;
+            else if (!out.fresh)
+                e.state = activation_catalog_failed_ ? S::error : S::connecting;
+            else if (info.membership == protocol::NetworkResultCode::pending_approval)
+                e.state = S::pending_approval;
+            else if (info.membership != protocol::NetworkResultCode::success)
+                e.state = S::forbidden;
+            else if (network_enabled_locked(info.network.network_id) && peers != peer_states_.end() &&
+                     policy_current_locked(peers->second) && key != network_keys_.end() &&
+                     key->second.epoch == peers->second.key_epoch)
+                e.state = S::active;
+            else
+                e.state = S::connecting;
+            if (!out.fresh)
+                e.info.active = false;
+            out.networks.push_back(std::move(e));
+        }
+        return out;
+    }
+    void synchronize_network_activation() {
+        const auto caps = capabilities();
+        {
+            std::lock_guard lock(peer_state_mutex_);
+            if (options_.enable_capability_negotiation && !capabilities_received_)
+                return;
+        }
+        std::vector<protocol::NetworkActivationInfo> catalog;
+        if (caps.supports(protocol::Capability::network_activation)) {
+            protocol::AccessRequest q;
+            q.action = protocol::AccessAction::network_catalog;
+            const auto result = access_request(q, std::chrono::milliseconds(500));
+            if (result.code != protocol::NetworkResultCode::success)
+                throw std::runtime_error("Cannot refresh network activation state");
+            catalog = result.networks;
+        } else {
+            const auto result = list_networks(std::chrono::milliseconds(500));
+            if (result.code != protocol::NetworkResultCode::success)
+                throw std::runtime_error("Cannot refresh joined networks");
+            std::lock_guard lock(peer_state_mutex_);
+            for (const auto &summary : result.result.networks) {
+                protocol::NetworkActivationInfo i;
+                i.network = summary;
+                i.active = true;
+                i.access_role = summary.role == protocol::NetworkRole::owner
+                                    ? protocol::AccessRole::administrator
+                                    : protocol::AccessRole::member;
+                if (const auto p = peer_states_.find(summary.network_id); p != peer_states_.end()) {
+                    i.own_address = p->second.own_address;
+                    i.managed = p->second.policy.has_value();
+                    i.online_members = 1;
+                    if (p->second.policy && summary.role != protocol::NetworkRole::owner)
+                        i.access_role = protocol::policy_role(*p->second.policy, identity_->device_id());
+                    for (const auto &peer : p->second.peers)
+                        if (peer.signed_key)
+                            ++i.online_members;
+                }
+                catalog.push_back(std::move(i));
+            }
+        }
+        {
+            std::lock_guard lock(peer_state_mutex_);
+            activation_catalog_ = catalog;
+            activation_refreshed_ = std::chrono::steady_clock::now();
+            activation_catalog_failed_ = false;
+        }
+        unsigned budget = 4;
+        for (const auto &info : catalog) {
+            if (!authenticated_.load() || stop_requested_.load())
+                return;
+            if (info.membership != protocol::NetworkResultCode::success)
+                continue;
+            bool desired = false, ready = false, have_state = false;
+            {
+                std::lock_guard lock(peer_state_mutex_);
+                desired = desired_network_locked(info.network.network_id);
+                ready = active_networks_.contains(info.network.network_id);
+                have_state = peer_states_.contains(info.network.network_id);
+            }
+            if (caps.supports(protocol::Capability::network_activation)) {
+                if (info.active != desired || (desired && !ready)) {
+                    if (!budget--)
+                        break;
+                    try {
+                        static_cast<void>(apply_network_activation(info.network.network_id, desired,
+                                                                   std::chrono::milliseconds(500)));
+                    } catch (...) {
+                    }
+                }
+            } else if (desired && !have_state && budget) {
+                --budget;
+                try {
+                    static_cast<void>(
+                        fetch_peer_state(info.network.network_id, std::chrono::milliseconds(500)));
+                } catch (...) {
+                }
+            }
+        }
     }
 
     [[nodiscard]] protocol::NetworkOperationResult create_network(
@@ -404,8 +635,10 @@ public:
         const protocol::NetworkId& id) const {
         std::lock_guard lock(peer_state_mutex_);
         const auto found = peer_states_.find(id);
-        return found == peer_states_.end() || !policy_current_locked(found->second) ? std::nullopt
-                                           : std::optional{found->second};
+        return found == peer_states_.end() || !network_enabled_locked(id) ||
+                       !policy_current_locked(found->second)
+                   ? std::nullopt
+                   : std::optional{found->second};
     }
 
     [[nodiscard]] std::vector<protocol::NetworkPeerState> cached_peer_states() const {
@@ -414,7 +647,8 @@ public:
         result.reserve(peer_states_.size());
         for (const auto& [id, state] : peer_states_) {
             static_cast<void>(id);
-            if(policy_current_locked(state))result.push_back(state);
+            if (network_enabled_locked(id) && policy_current_locked(state))
+                result.push_back(state);
         }
         return result;
     }
@@ -424,6 +658,8 @@ public:
         std::lock_guard lock(peer_state_mutex_);
         const auto found = network_keys_.find(id);
         const auto peers=peer_states_.find(id);
+        if (!network_enabled_locked(id))
+            return std::nullopt;
         if(peers!=peer_states_.end() && !policy_current_locked(peers->second))return std::nullopt;
         return found == network_keys_.end() ? std::nullopt
                                             : std::optional{found->second};
@@ -439,6 +675,11 @@ public:
 
     bool publish_peer_candidates(const p2p::CandidateExchange& x) {
         if (!capabilities().supports(protocol::Capability::peer_candidates)) return false;
+        {
+            std::lock_guard lock(peer_state_mutex_);
+            if (!network_enabled_locked(x.network_id))
+                return false;
+        }
         auto payload=p2p::encode_candidates(x);
         std::shared_ptr<AttemptState> attempt;
         { std::lock_guard lock(active_mutex_); attempt=active_attempt_.lock(); }
@@ -466,9 +707,9 @@ public:
             std::lock_guard lock(peer_state_mutex_);
             const auto state = peer_states_.find(packet.network_id);
             const auto key = network_keys_.find(packet.network_id);
-            if (state == peer_states_.end() || !policy_current_locked(state->second) || key == network_keys_.end() ||
-                state->second.key_epoch != packet.key_epoch ||
-                key->second.epoch != packet.key_epoch ||
+            if (state == peer_states_.end() || !network_enabled_locked(packet.network_id) ||
+                !policy_current_locked(state->second) || key == network_keys_.end() ||
+                state->second.key_epoch != packet.key_epoch || key->second.epoch != packet.key_epoch ||
                 state->second.own_address == packet.destination_ipv4) {
                 throw std::runtime_error("encrypted packet has no active network key");
             }
@@ -529,7 +770,16 @@ private:
     }
 
     void clear_peer_states() noexcept {
+        if (options_.network_session_reset) {
+            try {
+                options_.network_session_reset();
+            } catch (...) {
+            }
+        }
         std::lock_guard lock(peer_state_mutex_);
+        active_networks_.clear();
+        activating_networks_.clear();
+        activation_errors_.clear();
         own_signed_key_.reset();
         negotiated_capabilities_ = {};
         capabilities_received_=false;capability_wake_.notify_all();
@@ -556,6 +806,8 @@ private:
             if (!authenticated_.load() || stop_requested_.load()) {
                 return;
             }
+            if (!accept_network_state_locked(state.network_id))
+                return;
             const auto found = peer_revisions_.find(state.network_id);
             if (found != peer_revisions_.end() &&
                 (state.revision < found->second ||
@@ -617,6 +869,8 @@ private:
             if (!authenticated_.load() || stop_requested_.load()) {
                 return;
             }
+            if (!accept_network_state_locked(envelope.network_id))
+                return;
             const auto found = peer_states_.find(envelope.network_id);
             if (found == peer_states_.end() ||
                 found->second.key_epoch != envelope.epoch ||
@@ -637,6 +891,8 @@ private:
         auto key = auth::open_network_key(own_encryption_key, envelope,
                                            owner_key, identity_->device_id());
         std::lock_guard lock(peer_state_mutex_);
+        if (!accept_network_state_locked(envelope.network_id))
+            return;
         const auto found = peer_states_.find(envelope.network_id);
         if (found == peer_states_.end() ||
             found->second.key_epoch != envelope.epoch ||
@@ -1736,18 +1992,16 @@ private:
         {
             std::lock_guard lock(peer_state_mutex_);
             const auto found = peer_states_.find(delivery.packet.network_id);
-            if (found == peer_states_.end() || !policy_current_locked(found->second) ||
+            if (found == peer_states_.end() || !network_enabled_locked(delivery.packet.network_id) ||
+                !policy_current_locked(found->second) ||
                 found->second.key_epoch != delivery.packet.key_epoch ||
                 (found->second.own_address != delivery.packet.destination_ipv4 &&
-                 !protocol::is_ipv4_fanout_destination(
-                     delivery.packet.destination_ipv4,
-                     found->second.subnet_address,
-                     found->second.prefix_length)) ||
-                std::none_of(found->second.peers.begin(), found->second.peers.end(),
-                    [&](const auto& peer) {
-                        return peer.device_id == delivery.sender_device_id &&
-                               peer.signed_key.has_value();
-                    })) {
+                 !protocol::is_ipv4_fanout_destination(delivery.packet.destination_ipv4,
+                                                       found->second.subnet_address,
+                                                       found->second.prefix_length)) ||
+                std::none_of(found->second.peers.begin(), found->second.peers.end(), [&](const auto &peer) {
+                    return peer.device_id == delivery.sender_device_id && peer.signed_key.has_value();
+                })) {
                 data_dropped_.fetch_add(1);
                 return;
             }
@@ -1775,10 +2029,12 @@ private:
             auto x=p2p::decode_candidates(frame.payload);
             std::lock_guard lock(peer_state_mutex_);
             const auto n=peer_states_.find(x.network_id);
-            if (frame.request_id || !negotiated_capabilities_.supports(protocol::Capability::peer_candidates) ||
-                !own_signed_key_ || x.recipient!=identity_->device_id() ||
-                x.recipient_session!=own_signed_key_->encryption_public_key || n==peer_states_.end() ||
-                x.key_epoch!=n->second.key_epoch) return;
+            if (frame.request_id || !network_enabled_locked(x.network_id) ||
+                !negotiated_capabilities_.supports(protocol::Capability::peer_candidates) ||
+                !own_signed_key_ || x.recipient != identity_->device_id() ||
+                x.recipient_session != own_signed_key_->encryption_public_key || n == peer_states_.end() ||
+                x.key_epoch != n->second.key_epoch)
+                return;
             const auto p=std::find_if(n->second.peers.begin(),n->second.peers.end(),[&](const auto& peer){return peer.device_id==x.sender;});
             if (p==n->second.peers.end() || !p->signed_key || p->signed_key->encryption_public_key!=x.sender_session) return;
             if (candidate_inbox_.size()<64) candidate_inbox_.push_back(std::move(x));
@@ -1883,7 +2139,7 @@ private:
             throw std::runtime_error("control response has a zero request id");
         }
 
-        std::lock_guard lock(context->state->mutex);
+        std::unique_lock lock(context->state->mutex);
         const auto found = context->state->pending.find(frame.request_id);
         if (found == context->state->pending.end()) {
             log_noexcept(logger_, core::LogLevel::warning,
@@ -1918,6 +2174,23 @@ private:
                 state.network_id != *found->second->network_id) {
                 throw std::runtime_error("network peer state response network mismatch");
             }
+            // Reconcile a solicited state before waking its caller. Releasing the
+            // attempt lock allows owner key publication to use the same stream.
+            const auto pending = found->second;
+            context->state->pending.erase(found);
+            lock.unlock();
+            std::string failure;
+            try {
+                apply_peer_state(context->state, context->handshake.encryption_key(), state);
+            } catch (const std::exception &error) {
+                failure = error.what();
+            }
+            lock.lock();
+            pending->failure = std::move(failure);
+            pending->response = frame;
+            pending->finished = true;
+            pending->wake.notify_all();
+            return;
         } else if (frame.type == protocol::MessageType::error) {
             if (!frame.payload.empty()) {
                 throw std::runtime_error("network control error has an invalid payload");
@@ -1969,6 +2242,13 @@ private:
     mutable std::mutex peer_state_mutex_;
     std::optional<auth::SignedDeviceKey> own_signed_key_;
     std::map<protocol::NetworkId, protocol::NetworkPeerState> peer_states_;
+    std::mutex activation_mutex_;
+    std::set<protocol::NetworkId> active_networks_, activating_networks_;
+    std::map<protocol::NetworkId, bool> activation_preferences_;
+    std::map<protocol::NetworkId, protocol::NetworkResultCode> activation_errors_;
+    std::vector<protocol::NetworkActivationInfo> activation_catalog_;
+    std::chrono::steady_clock::time_point activation_refreshed_{};
+    bool activation_catalog_failed_ = false;
     std::map<protocol::NetworkId,std::chrono::steady_clock::time_point> policy_leases_;
     [[nodiscard]] bool policy_current_locked(const protocol::NetworkPeerState& state) const {
         if(!state.policy)return true;
@@ -1977,8 +2257,19 @@ private:
     }
     void renew_policy_leases(std::stop_token stop) noexcept {
         std::size_t cursor=0;
+        auto next_activation = std::chrono::steady_clock::time_point{};
         while(!stop.stop_requested()) {
             try {
+                if (authenticated_.load() && !stop_requested_.load() &&
+                    std::chrono::steady_clock::now() >= next_activation) {
+                    next_activation = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+                    try {
+                        synchronize_network_activation();
+                    } catch (...) {
+                        std::lock_guard lock(peer_state_mutex_);
+                        activation_catalog_failed_ = true;
+                    }
+                }
                 std::vector<protocol::NetworkId> networks;
                 if(options_.enable_policy_refresh && authenticated_.load() && !stop_requested_.load()) {
                     std::lock_guard lock(peer_state_mutex_);
@@ -2069,6 +2360,11 @@ ClientDiagnostics QuicRelayClient::diagnostics() const {
 
 protocol::ManagementResult QuicRelayClient::manage_network(const protocol::ManagementRequest& request,const std::chrono::milliseconds timeout) { return impl_->manage_network(request,timeout); }
 
+protocol::AccessResult QuicRelayClient::set_network_active(const protocol::NetworkId &id, bool enabled,
+                                                           std::chrono::milliseconds timeout) {
+    return impl_->set_network_active(id, enabled, timeout);
+}
+protocol::NetworkUseSnapshot QuicRelayClient::network_usage() const { return impl_->network_usage(); }
 protocol::AccessResult QuicRelayClient::access_request(const protocol::AccessRequest& request,
     const std::chrono::milliseconds timeout) { return impl_->access_request(request,timeout); }
 

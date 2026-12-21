@@ -1,13 +1,19 @@
 #include "profile_controller.hpp"
+#include "lanlink/protocol/binary.hpp"
+#include "lanlink/protocol/network_usage.hpp"
 #include "lanlink/transport/device_registration.hpp"
 #include "lanlink/transport/tls.hpp"
-#include "lanlink/protocol/binary.hpp"
-#include <openssl/crypto.h>
 #include <algorithm>
+#include <openssl/crypto.h>
 namespace lanlink::service {
 namespace {
 std::filesystem::path directory(const core::RuntimeConfig& c){return c.device_identity_file.parent_path()/"profiles";}
-bool mutates(protocol::LocalCommand c){using C=protocol::LocalCommand;return c==C::create || c==C::join || c==C::leave || c==C::invite || c==C::approve || c==C::kick || c==C::network_management || c==C::user_access || c==C::routing_options;}
+bool mutates(protocol::LocalCommand c) {
+    using C = protocol::LocalCommand;
+    return c == C::create || c == C::join || c == C::leave || c == C::invite || c == C::approve ||
+           c == C::kick || c == C::network_management || c == C::user_access || c == C::routing_options ||
+           c == C::network_use;
+}
 }
 ProfileController::ProfileController(core::RuntimeConfig c,const ServiceHooks& hooks):base_(std::move(c)),hooks_(hooks),profiles_(directory(base_)) {
     std::error_code error;
@@ -179,6 +185,13 @@ protocol::LocalMessage ProfileController::dispatch(const protocol::LocalMessage&
     case p::LocalCommand::status:if(!q.payload.empty())throw std::invalid_argument("status does not accept a payload");payload.resize(8);payload[3]=static_cast<std::byte>(idle_state_);break;
     case p::LocalCommand::diagnostics:{if(!q.payload.empty())throw std::invalid_argument("diagnostics does not accept a payload");p::LocalDiagnostics d;d.configuration=idle_state_;d.last_error=idle_error_;payload=p::encode_local_diagnostics(d);break;}
     case p::LocalCommand::list:static_cast<void>(p::decode_network_list_request(q.payload));payload=p::encode_network_list_result({});break;
+    case p::LocalCommand::network_use: {
+        const auto request = p::decode_network_use_request(q.payload);
+        if (request.action != p::NetworkUseAction::list)
+            throw std::runtime_error("Connect to a server first");
+        payload = p::encode_network_use_snapshot({});
+        break;
+    }
     case p::LocalCommand::activity:if(!q.payload.empty())throw std::invalid_argument("activity does not accept a payload");payload=p::encode_local_activity({});break;
     case p::LocalCommand::path_diagnostics:if(!q.payload.empty())throw std::invalid_argument("path diagnostics does not accept a payload");payload=p::encode_path_diagnostics({});break;
     case p::LocalCommand::game_diagnostics:if(!q.payload.empty())throw std::invalid_argument("game diagnostics does not accept a payload");payload=p::encode_game_diagnostics({});break;

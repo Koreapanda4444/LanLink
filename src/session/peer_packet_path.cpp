@@ -1,25 +1,37 @@
 #include "lanlink/session/peer_packet_path.hpp"
-#include "lanlink/session/relay_packet_path.hpp"
-#include "lanlink/p2p/direct_quic.hpp"
-#include "lanlink/p2p/connectivity.hpp"
-#include "lanlink/p2p/stun.hpp"
-#include "lanlink/p2p/revalidation.hpp"
-#include <tuple>
 #include "lanlink/core/logger.hpp"
+#include "lanlink/p2p/connectivity.hpp"
+#include "lanlink/p2p/direct_quic.hpp"
+#include "lanlink/p2p/revalidation.hpp"
+#include "lanlink/p2p/stun.hpp"
+#include "lanlink/session/relay_packet_path.hpp"
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <map>
 #include <mutex>
 #include <set>
+#include <shared_mutex>
 #include <thread>
+#include <tuple>
 namespace lanlink::session {
 struct PeerPacketPath::Impl {
     using Clock=std::chrono::steady_clock;
     using Key=std::pair<protocol::NetworkId,auth::DeviceId>;
     struct Receiver {
-        std::mutex mutex;ReceiveHandler handler;bool active=false;
+        std::mutex mutex;
+        ReceiveHandler handler;
+        bool active = false;
+        std::set<protocol::NetworkId> disabled;
         void deliver(const protocol::ForwardedNetworkPacket& p) {
-            ReceiveHandler copy;{std::lock_guard lock(mutex);if(active)copy=handler;}if(copy)copy(p);
+            ReceiveHandler copy;
+            {
+                std::lock_guard lock(mutex);
+                if (active && !disabled.contains(p.packet.network_id))
+                    copy = handler;
+            }
+            if (copy)
+                copy(p);
         }
     };
     struct DirectSlot {
@@ -42,6 +54,47 @@ struct PeerPacketPath::Impl {
     RelaySession& session;RelayPacketPath relay;auth::DeviceIdentity identity;core::Logger& logger;PeerPathOptions options;
     std::shared_ptr<Receiver> receiver=std::make_shared<Receiver>();
     mutable std::mutex mutex;std::map<Key,std::shared_ptr<Peer>> peers;std::jthread worker;
+    std::map<protocol::NetworkId, std::shared_ptr<std::shared_mutex>> data_gates;
+    std::mutex cleanup_mutex;
+    std::condition_variable cleanup_wake;
+    std::map<protocol::NetworkId, std::uint64_t> cleanup_requests, cleanup_completed;
+    std::uint64_t cleanup_sequence = 0;
+    std::shared_ptr<std::shared_mutex> gate(const protocol::NetworkId &id) {
+        std::lock_guard lock(mutex);
+        if (const auto i = data_gates.find(id); i != data_gates.end())
+            return i->second;
+        if (data_gates.size() >= protocol::max_network_list_entries)
+            throw std::runtime_error("Too many network data gates");
+        auto value = std::make_shared<std::shared_mutex>();
+        data_gates.emplace(id, value);
+        return value;
+    }
+    void clean_requested() {
+        std::map<protocol::NetworkId, std::uint64_t> requests;
+        {
+            std::lock_guard lock(cleanup_mutex);
+            requests.swap(cleanup_requests);
+        }
+        for (const auto &[id, generation] : requests) {
+            std::vector<std::shared_ptr<Peer>> old;
+            {
+                std::lock_guard lock(mutex);
+                for (auto i = peers.begin(); i != peers.end();)
+                    if (i->first.first == id) {
+                        old.push_back(i->second);
+                        i = peers.erase(i);
+                    } else
+                        ++i;
+            }
+            for (const auto &p : old)
+                close(p);
+            {
+                std::lock_guard lock(cleanup_mutex);
+                cleanup_completed[id] = generation;
+            }
+            cleanup_wake.notify_all();
+        }
+    }
     std::atomic_bool enabled=true;
     std::atomic<std::uint64_t> requested=0,completed=0;
     std::vector<p2p::InterfaceAddress> previous_interfaces;bool have_interfaces=false;Clock::time_point next_scan{};
@@ -97,6 +150,7 @@ struct PeerPacketPath::Impl {
         if(p->local.empty()){p->socket.reset();p->reason=protocol::PathReason::direct_unreachable;}
     }
     void update() {
+        clean_requested();
         const auto now=Clock::now();const auto snapshot=session.snapshot();
         // Every lease is checked again before send and receive; cleanup also closes stale QUIC handles.
         for(const auto& p:entries()) {
@@ -201,10 +255,34 @@ PeerPacketPath::PeerPacketPath(RelaySession& s,const std::filesystem::path& f,co
 PeerPacketPath::~PeerPacketPath(){stop();}
 void PeerPacketPath::set_direct_enabled(bool enabled)noexcept{impl_->enabled.store(enabled);}
 void PeerPacketPath::revalidate()noexcept{impl_->requested.fetch_add(1);}
+void PeerPacketPath::quiesce_network(const protocol::NetworkId &id) {
+    auto gate = impl_->gate(id);
+    std::unique_lock data(*gate);
+    {
+        std::lock_guard lock(impl_->receiver->mutex);
+        impl_->receiver->disabled.insert(id);
+    }
+    std::unique_lock lock(impl_->cleanup_mutex);
+    const auto generation = ++impl_->cleanup_sequence;
+    impl_->cleanup_requests[id] = generation;
+    if (!impl_->cleanup_wake.wait_for(lock, std::chrono::milliseconds(1500), [&] {
+            return impl_->cleanup_completed.contains(id) && impl_->cleanup_completed.at(id) >= generation;
+        }))
+        throw std::runtime_error("Network traffic is stopped, but Direct path cleanup is still pending");
+}
+void PeerPacketPath::resume_network(const protocol::NetworkId &id) {
+    std::lock_guard lock(impl_->receiver->mutex);
+    impl_->receiver->disabled.erase(id);
+}
 void PeerPacketPath::start(){impl_->start();}void PeerPacketPath::stop()noexcept{impl_->stop();}
 void PeerPacketPath::set_receive_handler(ReceiveHandler h){std::lock_guard lock(impl_->receiver->mutex);impl_->receiver->handler=std::move(h);}
 transport::PacketSendResult PeerPacketPath::send(const protocol::EncryptedNetworkPacket& packet) {
+    auto gate = impl_->gate(packet.network_id);
+    std::shared_lock data(*gate);
     const auto snapshot=impl_->session.snapshot();
+    if (std::none_of(snapshot.networks.begin(), snapshot.networks.end(),
+                     [&](const auto &n) { return n.peers.network_id == packet.network_id; }))
+        return transport::PacketSendResult::unavailable;
     for(const auto& p:impl_->entries())if(p->binding.network_id==packet.network_id && p->peer_ip==packet.destination_ipv4) {
         p2p::PeerBinding binding;{std::lock_guard lock(p->context_mutex);binding=p->binding;}
         if(auto direct=p->direct.load();impl_->enabled.load() && impl_->requested.load()==impl_->completed.load() && p->use_direct.load() && direct && p2p::peer_binding_authorized(binding,p->key,p->local_ip,p->peer_ip,snapshot)) {

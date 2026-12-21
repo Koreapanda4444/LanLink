@@ -62,6 +62,8 @@ struct QuicClientOptions {
     bool force_tls = false;
     std::string server_public_key_pin;
     bool enable_capability_negotiation = true;
+    std::function<bool(const protocol::NetworkId &)> network_enabled;
+    std::function<void()> network_session_reset;
     bool enable_policy_refresh = true; // Disabling renewal never disables managed lease expiry.
     std::string relay_host = "127.0.0.1";
     std::uint16_t port = 4433;
@@ -154,6 +156,10 @@ public:
     [[nodiscard]] auth::RelayEndpoint selected_relay() const;
     [[nodiscard]] protocol::NegotiatedCapabilities capabilities() const;
 
+    [[nodiscard]] protocol::AccessResult
+    set_network_active(const protocol::NetworkId &, bool enabled,
+                       std::chrono::milliseconds timeout = std::chrono::seconds(5));
+    [[nodiscard]] protocol::NetworkUseSnapshot network_usage() const;
     [[nodiscard]] protocol::ManagementResult manage_network(const protocol::ManagementRequest& request,
         std::chrono::milliseconds timeout = std::chrono::milliseconds{5000});
     [[nodiscard]] protocol::AccessResult access_request(const protocol::AccessRequest& request,

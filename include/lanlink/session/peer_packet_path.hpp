@@ -14,6 +14,8 @@ public:
     ~PeerPacketPath() override;
     void set_direct_enabled(bool enabled) noexcept;
     void revalidate() noexcept;
+    void quiesce_network(const protocol::NetworkId &);
+    void resume_network(const protocol::NetworkId &);
     void start() override;
     void stop() noexcept override;
     void set_receive_handler(ReceiveHandler handler) override;
